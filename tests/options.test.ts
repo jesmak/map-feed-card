@@ -18,16 +18,31 @@ describe("parseOptions", () => {
                     glide: false,
                     frame: "area",
                     inList: true,
+                    name: null,
                 },
             ],
             mapStyle: "default",
             mapHeight: 300,
             legend: true,
+            toggles: false,
             list: false,
             listHeight: 450,
             sort: null,
             start: null,
         });
+    });
+
+    it("offers toggles only with more than one feed, unless they are turned off", () => {
+        expect(parseOptions({ entities: ["sensor.trains"] }).toggles).toBe(false);
+        expect(parseOptions({ entities: ["sensor.trains", "sensor.buses"] }).toggles).toBe(true);
+        expect(parseOptions({ entities: ["sensor.trains", "sensor.buses"], toggles: false }).toggles).toBe(false);
+    });
+
+    it("reads a feed's own name for its toggle, a blank one as none", () => {
+        const { feeds } = parseOptions({
+            entities: [{ entity: "sensor.trains", name: " Trains " }, { entity: "sensor.buses", name: " " }, "sensor.ships"],
+        });
+        expect(feeds.map((feed) => feed.name)).toEqual(["Trains", null, null]);
     });
 
     it("reads each feed's own options", () => {

@@ -229,6 +229,11 @@ export class MapFeedCard extends LitElement {
     /** On automatic rows in a sections view, the height that ends the card on a whole row; 0 when it isn't set. */
     @state() private filled = 0;
     private frame?: number;
+    /**
+     * The feeds hidden with their toggles, by entity id. Kept only until the page is loaded again, so a wall tablet
+     * can't keep one hidden for good.
+     */
+    @state() private hiddenFeeds: ReadonlySet<string> = new Set();
     /** The list's order as chosen on the card; undefined until someone chooses. */
     @state() private sortKey?: string | null;
     /** The rows whose details are folding away; several, when rows are tapped one after another. */
@@ -401,7 +406,7 @@ export class MapFeedCard extends LitElement {
     }
 
     protected willUpdate(changed: PropertyValues): void {
-        if (this.ageing || changed.has("hass") || changed.has("options")) {
+        if (this.ageing || changed.has("hass") || changed.has("options") || changed.has("hiddenFeeds")) {
             this.view = this.buildView();
             this.rowsStale = true;
         }
@@ -436,8 +441,7 @@ export class MapFeedCard extends LitElement {
                 <div class="body">
                     <div class="map-wrap">
                         <div class="map"></div>
-                        ${this.options.legend && view?.legend.length ? this.legend(view.legend) : nothing}
-                        ${this.mapError ? html`<div class="map-error">${this.mapError}</div>` : nothing}
+                        ${this.mapTop(view)} ${this.mapError ? html`<div class="map-error">${this.mapError}</div>` : nothing}
                         ${!list && !this.wide ? this.sheet(view, selected) : nothing}
                         ${
                             // Without the view, so the problems the list already shows aren't shown twice.
@@ -467,7 +471,12 @@ export class MapFeedCard extends LitElement {
     }
 
     private nothingText(): string {
+        if (this.allHidden()) return this.text("toggles.all_hidden");
         return this.text(this.options?.feeds.length ? "common.nothing_to_show" : "common.no_feeds");
+    }
+
+    private allHidden(): boolean {
+        return !!this.options?.toggles && this.options.feeds.every((feed) => this.hiddenFeeds.has(feed.entity));
     }
 
     /**
@@ -510,7 +519,9 @@ export class MapFeedCard extends LitElement {
     private renderList(view: View | undefined, title: string): TemplateResult {
         const lists = view?.lists ?? [];
         const options = sortOptions(lists);
-        const key = this.sortKey !== undefined ? this.sortKey : startingSort(this.options!.sort, lists);
+        // An order chosen from a feed that has since been hidden isn't offered while it is, and comes back with the feed.
+        const chosen = this.sortKey !== undefined && options.some((option) => option.key === this.sortKey);
+        const key = chosen ? this.sortKey! : startingSort(this.options!.sort, lists);
         const entries = sortRows(
             [...(view?.items ?? [])].filter(([, entry]) => entry.feed.inList).map(([itemKey, entry]) => ({ ...entry, key: itemKey })),
             key,
@@ -547,7 +558,7 @@ export class MapFeedCard extends LitElement {
             </div>
             <div class="rows">
                 ${view?.problems.map((problem) => html`<div class="problem">${problem}</div>`)}
-                ${feeds.length === 0 ? html`<div class="hint">${this.nothingText()}</div>` : nothing}
+                ${feeds.length === 0 || this.allHidden() ? html`<div class="hint">${this.nothingText()}</div>` : nothing}
                 ${entries.map((entry) => this.listItem(entry))}
             </div>
         </div>`;
@@ -796,7 +807,7 @@ export class MapFeedCard extends LitElement {
     /** How far the legend and the note over the map reach into it, so a fit keeps the items at its edges clear of them. */
     private covered(): Covered {
         const wrap = this.renderRoot.querySelector<HTMLElement>(".map-wrap");
-        const legend = this.renderRoot.querySelector<HTMLElement>(".map-wrap > .legend");
+        const legend = this.renderRoot.querySelector<HTMLElement>(".map-wrap > .map-top");
         const note = this.renderRoot.querySelector<HTMLElement>(".map-wrap > .map-note");
         return {
             top: legend ? legend.offsetTop + legend.offsetHeight : 0,
@@ -945,6 +956,9 @@ export class MapFeedCard extends LitElement {
             kinds.set(`${color}|${label}`, { color, label });
         };
         for (const feed of this.options?.feeds ?? []) {
+            // A hidden feed leaves nothing behind, not even its problems. It is out of the framing too, which matters only
+            // while the map hasn't been framed yet: the card opens with every feed shown.
+            if (this.options?.toggles && this.hiddenFeeds.has(feed.entity)) continue;
             const result = readFeed(this.hass?.states[feed.entity]);
             if (result.status !== "ok") {
                 view.problems.push(this.problem(feed.entity, result.status));
@@ -1052,6 +1066,43 @@ export class MapFeedCard extends LitElement {
             ...(shown.has("cancelled") ? [{ color: DELAY_COLORS.cancelled, label: this.text("legend.cancelled") }] : []),
             ...(shown.has("unknown") ? [{ color: DELAY_COLORS.unknown, label: this.text("legend.unknown") }] : []),
         ];
+    }
+
+    /**
+     * What sits over the map's top left corner: the feeds' toggles, and under them the legend. The toggles come first, so
+     * the one just tapped stays under the finger while the legend changes.
+     */
+    private mapTop(view: View | undefined): TemplateResult | typeof nothing {
+        const toggles = this.options!.toggles;
+        const legend = this.options!.legend && view?.legend.length;
+        if (!toggles && !legend) return nothing;
+        return html`<div class="map-top">${toggles ? this.toggles() : nothing}${legend ? this.legend(view!.legend) : nothing}</div>`;
+    }
+
+    private toggles(): TemplateResult {
+        return html`<div class="toggles" role="group" aria-label=${this.text("toggles.label")}>
+            ${this.options!.feeds.map((feed) => {
+                const shown = !this.hiddenFeeds.has(feed.entity);
+                const name = feed.name ?? (entityName(this.hass, this.hass?.states[feed.entity]) || feed.entity);
+                // A long name is cut short on a narrow map; the tooltip has it in full.
+                return html`<button
+                    class=${classMap({ toggle: true, off: !shown })}
+                    aria-pressed=${shown ? "true" : "false"}
+                    title=${`${name}\n${this.text(shown ? "toggles.hide" : "toggles.show")}`}
+                    @click=${() => this.toggleFeed(feed.entity)}
+                >
+                    <i></i><span>${name}</span>
+                </button>`;
+            })}
+        </div>`;
+    }
+
+    private toggleFeed(entity: string): void {
+        const hidden = new Set(this.hiddenFeeds);
+        if (!hidden.delete(entity)) hidden.add(entity);
+        this.hiddenFeeds = hidden;
+        // The legend under the toggles changes, and is narrowed to its lines again.
+        void this.updateComplete.then(() => this.fitLegend());
     }
 
     private legend(entries: LegendEntry[]): TemplateResult {
@@ -1670,14 +1721,71 @@ export class MapFeedCard extends LitElement {
                 }
             }
 
-            .legend {
+            .map-top {
                 position: absolute;
                 left: 10px;
                 top: 10px;
                 display: flex;
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 6px;
+                max-width: calc(100% - 70px);
+                /* The map is dragged through the gaps between the toggles and the legend. */
+                pointer-events: none;
+            }
+            .map-top > * {
+                pointer-events: auto;
+            }
+            .toggles {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 4px;
+            }
+            .toggle {
+                display: flex;
+                align-items: center;
+                gap: 5px;
+                font: inherit;
+                font-size: 11px;
+                padding: 4px 9px;
+                border: none;
+                max-width: 100%;
+                border-radius: 999px;
+                background: color-mix(in srgb, var(--card-background-color) 90%, transparent);
+                color: var(--primary-text-color);
+                cursor: pointer;
+            }
+            .toggle span {
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .toggle i {
+                flex: none;
+                box-sizing: border-box;
+                width: 9px;
+                height: 9px;
+                border-radius: 50%;
+                border: 1.5px solid var(--primary-color);
+                background: var(--primary-color);
+            }
+            .toggle.off {
+                color: var(--secondary-text-color);
+            }
+            .toggle.off i {
+                background: transparent;
+                border-color: var(--secondary-text-color);
+            }
+            .toggle:focus-visible {
+                outline: 2px solid var(--primary-color);
+                outline-offset: 1px;
+            }
+            .legend {
+                display: flex;
                 flex-wrap: wrap;
                 gap: 4px 10px;
-                max-width: calc(100% - 70px);
+                max-width: 100%;
+                box-sizing: border-box;
                 font-size: 11px;
                 padding: 6px 9px;
                 border-radius: 8px;

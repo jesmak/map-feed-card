@@ -50,6 +50,8 @@ export interface FeedOptions {
     frame: Frame;
     /** Whether the feed's items are rows in the card's list, or only on the map. */
     inList: boolean;
+    /** The feed's toggle's text; null = its sensor's name. */
+    name: string | null;
 }
 
 /** Where a map is, as [longitude, latitude] and MapLibre's zoom. */
@@ -64,6 +66,8 @@ export interface CardOptions {
     mapStyle: MapStyle;
     mapHeight: number;
     legend: boolean;
+    /** A toggle per feed over the map, to hide one with a tap; never with a single feed. */
+    toggles: boolean;
     list: boolean;
     /** The list's height below the map; beside it, the list is as tall as the map. */
     listHeight: number;
@@ -88,6 +92,7 @@ export function parseOptions(raw: unknown): CardOptions {
         mapStyle: parseMapStyle(config.map_style),
         mapHeight: parseHeight(config.map_height, DEFAULT_MAP_HEIGHT, "map_height"),
         legend: config.legend !== false,
+        toggles: config.toggles !== false && feeds.length > 1,
         list: config.list === true,
         listHeight: parseHeight(config.list_height, DEFAULT_LIST_HEIGHT, "list_height"),
         sort: typeof config.sort === "string" && config.sort.trim() ? config.sort.trim() : null,
@@ -111,6 +116,7 @@ function parseFeed(options: Record<string, unknown>): FeedOptions {
         glide: options.glide === true,
         frame: parseFrame(options.frame),
         inList: options.in_list !== false,
+        name: typeof options.name === "string" && options.name.trim() ? options.name.trim() : null,
     };
 }
 

@@ -32,6 +32,7 @@ const CARD_DEFAULTS: Record<string, unknown> = {
     map_style: "default",
     map_height: DEFAULT_MAP_HEIGHT,
     legend: true,
+    toggles: true,
     list: false,
     list_height: DEFAULT_LIST_HEIGHT,
 };
@@ -50,18 +51,26 @@ const MINUTES = { number: { min: 0, max: 1440, step: 1, mode: "box", unit_of_mea
 
 /**
  * A feed's options that make sense for it: delays only for what can be late, an age limit for what has positions,
- * gliding for what moves, the area only when the feed has one, a place in the list only when the card has one. A feed
- * that doesn't say its type gets them all, since it could be anything.
+ * gliding for what moves, the area only when the feed has one, a place in the list only when the card has one, a name
+ * for its toggle only when the card has toggles. A feed that doesn't say its type gets them all, since it could be
+ * anything.
  * Thresholds and the area's colour appear once the option they belong to is on. An option that doesn't make sense but
  * is set anyway, such as one left from the feed the entry had before, still shows, so it can be cleared.
  */
-export function feedFields(type: FeedType | null, hasArea: boolean, options: Record<string, unknown>, list = false): string[] {
+export function feedFields(
+    type: FeedType | null,
+    hasArea: boolean,
+    options: Record<string, unknown>,
+    list = false,
+    toggles = false,
+): string[] {
     const set = (name: string) =>
         options[name] !== undefined && options[name] !== null && options[name] !== "" && options[name] !== FEED_DEFAULTS[name];
     const late = type === null || type === "train" || type === "transit" || type === "other";
     const colorBy = late || set("color_by");
     const area = hasArea || set("show_area");
     const fields = [
+        ...(toggles || set("name") ? ["name"] : []),
         ...(colorBy ? ["color_by"] : []),
         ...(colorBy && options.color_by === "delay" ? ["late_minutes", "very_late_minutes"] : []),
         ...((type !== "sea" && type !== "weather" && type !== "nature") || set("max_age_minutes") ? ["max_age_minutes"] : []),
@@ -80,6 +89,7 @@ export function feedFields(type: FeedType | null, hasArea: boolean, options: Rec
 
 function feedSchema(fields: string[], text: (key: string) => string) {
     const selectors: Record<string, unknown> = {
+        name: { text: {} },
         color_by: {
             select: { mode: "dropdown", options: ["kind", "delay"].map((value) => ({ value, label: text(`editor.color_by_${value}`) })) },
         },
@@ -99,6 +109,8 @@ function feedSchema(fields: string[], text: (key: string) => string) {
 
 function schema(hass: HomeAssistant, text: (key: string) => string, entities: FeedEntry[], sort: unknown, config: RowStepConfig) {
     const list = (config as Record<string, unknown>).list === true;
+    const several = entities.length > 1;
+    const toggles = several && (config as Record<string, unknown>).toggles !== false;
     const feeds = Object.values(hass.states)
         .filter((entity) => isMapFeed(entity))
         .map((entity) => entity!.entity_id);
@@ -126,7 +138,7 @@ function schema(hass: HomeAssistant, text: (key: string) => string, entities: Fe
                 type: "expandable",
                 name: `feed_${index}`,
                 title: entityName(hass, state) || String(entry.entity ?? ""),
-                schema: feedSchema(feedFields(feed?.type ?? null, feed?.area != null, entry, list), text),
+                schema: feedSchema(feedFields(feed?.type ?? null, feed?.area != null, entry, list, toggles), text),
             };
         }),
         {
@@ -143,6 +155,8 @@ function schema(hass: HomeAssistant, text: (key: string) => string, entities: Fe
                 { name: "legend", selector: { boolean: {} } },
             ],
         },
+        // A single feed has no toggles to show. Turned off anyway, the switch still shows, so it can be turned on again.
+        ...(several || (config as Record<string, unknown>).toggles === false ? [{ name: "toggles", selector: { boolean: {} } }] : []),
         { name: "list", selector: { boolean: {} } },
         { name: "list_height", selector: { number: { min: 100, max: 1200, step: 10, mode: "box", unit_of_measurement: "px" } } },
         ...sortField(

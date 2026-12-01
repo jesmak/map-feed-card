@@ -448,6 +448,80 @@ describe("map-feed-card", () => {
         expect(text).toContain("sensor.plain is not a map feed");
     });
 
+    describe("the feeds' toggles", () => {
+        const toggles = (card: HTMLElement) => [...card.shadowRoot!.querySelectorAll<HTMLButtonElement>(".toggle")];
+        const tap = async (card: InstanceType<typeof MapFeedCard>, index: number) => {
+            toggles(card)[index]!.click();
+            await card.updateComplete;
+        };
+        const states = () => ({
+            "sensor.trains": feedState("sensor.trains", [trainFeature()], {
+                friendly_name: "Trains near home",
+                list: { sort: [{ key: "delay", label: "Delay", property: "delay_minutes" }] },
+            }),
+            "sensor.ships": feedState("sensor.ships", [shipFeature()], {
+                legend: [{ color: "#2e7d32", label: "Harbour" }],
+                list: { sort: [{ key: "speed", label: "Speed", property: "speed" }] },
+            }),
+        });
+
+        it("are none with a single feed, or when turned off", async () => {
+            expect(toggles(await mount({ entities: ["sensor.trains"] }, states()))).toHaveLength(0);
+            expect(toggles(await mount({ entities: ["sensor.trains", "sensor.ships"], toggles: false }, states()))).toHaveLength(0);
+        });
+
+        it("name each feed by its own name, or by its sensor's", async () => {
+            const card = await mount({ entities: ["sensor.trains", { entity: "sensor.ships", name: "Ships" }] }, states());
+            expect(toggles(card).map((toggle) => toggle.textContent!.trim())).toEqual(["Trains near home", "Ships"]);
+            expect(toggles(card).map((toggle) => toggle.getAttribute("aria-pressed"))).toEqual(["true", "true"]);
+        });
+
+        it("hide a feed from the map, the list and the legend with a tap, and show it again", async () => {
+            const card = await mount({ list: true, entities: ["sensor.trains", "sensor.ships"] }, states());
+            const keys = () => (drawn.updates.at(-1)!.points as Array<{ key: string }>).map(({ key }) => key.split("|")[0]);
+            expect(keys()).toEqual(["sensor.trains", "sensor.ships"]);
+            const fits = drawn.fits;
+            await tap(card, 1);
+            expect(keys()).toEqual(["sensor.trains"]);
+            expect(card.shadowRoot!.querySelectorAll(".item")).toHaveLength(1);
+            expect(card.shadowRoot!.querySelector(".legend")?.textContent ?? "").not.toContain("Harbour");
+            expect(toggles(card)[1]!.getAttribute("aria-pressed")).toBe("false");
+            // Only one order is left, so there is nothing to choose.
+            expect(card.shadowRoot!.querySelector(".sort")).toBeNull();
+            await tap(card, 1);
+            expect(keys()).toEqual(["sensor.trains", "sensor.ships"]);
+            expect(card.shadowRoot!.querySelector(".legend")!.textContent).toContain("Harbour");
+            // The map stays where it is.
+            expect(drawn.fits).toBe(fits);
+        });
+
+        it("drop the selection with the feed it came from, and keep its order for when it is shown again", async () => {
+            const card = await mount({ list: true, entities: ["sensor.trains", "sensor.ships"] }, states());
+            (card as unknown as { select(key: string): void }).select("sensor.ships|ship:230113940");
+            card["sortKey"] = "speed";
+            await card.updateComplete;
+            await tap(card, 1);
+            expect(card["selected"]).toBeNull();
+            expect(card.shadowRoot!.querySelector(".sort")).toBeNull();
+            await tap(card, 1);
+            expect(card.shadowRoot!.querySelector<HTMLSelectElement>(".sort select")!.value).toBe("speed");
+        });
+
+        it("say so when every feed is hidden", async () => {
+            const card = await mount({ list: true, entities: ["sensor.trains", "sensor.ships"] }, states());
+            await tap(card, 0);
+            await tap(card, 1);
+            expect(card.shadowRoot!.querySelector(".list .hint")!.textContent!.trim()).toBe("Every feed is hidden");
+        });
+
+        it("hide a feed's problem with it", async () => {
+            const card = await mount({ entities: ["sensor.trains", "sensor.gone"] }, states());
+            expect(shadowText(card)).toContain("sensor.gone");
+            await tap(card, 1);
+            expect(card.shadowRoot!.querySelector(".map-note")!.textContent).not.toContain("sensor.gone");
+        });
+    });
+
     it("draws its map again when it is moved, though its feeds haven't changed", async () => {
         const card = await mount({ entities: ["sensor.trains"] }, { "sensor.trains": feedState("sensor.trains", [trainFeature()]) });
         const before = drawn.updates.length;

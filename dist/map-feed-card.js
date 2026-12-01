@@ -1769,6 +1769,12 @@ var en_default = {
     cancelled: "cancelled",
     unknown: "no delay information"
   },
+  toggles: {
+    label: "Map feeds shown",
+    hide: "Hide from the map",
+    show: "Show on the map",
+    all_hidden: "Every feed is hidden"
+  },
   editor: {
     title: "Title",
     entities: "Map feeds",
@@ -1791,6 +1797,10 @@ var en_default = {
     map_style_toner: "High contrast",
     map_height: "Map height (px)",
     legend: "Show a legend",
+    toggles: "Show the feeds' toggles",
+    toggles_helper: "A button over the map for each feed hides or shows it with a tap. Only with more than one feed.",
+    name: "Name on the feed's toggle",
+    name_helper: "A short name in place of the sensor's",
     list: "Show the items as a list",
     list_height: "List height (px)",
     list_height_helper: "When the list is below the map and the card isn't held to a height. Beside the map, the list is as tall as the map.",
@@ -1944,6 +1954,12 @@ var fi_default = {
     cancelled: "peruttu",
     unknown: "ei my\xF6h\xE4stymistietoa"
   },
+  toggles: {
+    label: "Kartalla n\xE4kyv\xE4t sy\xF6tteet",
+    hide: "Piilota kartalta",
+    show: "N\xE4yt\xE4 kartalla",
+    all_hidden: "Kaikki sy\xF6tteet on piilotettu"
+  },
   editor: {
     title: "Otsikko",
     entities: "Karttasy\xF6tteet",
@@ -1966,6 +1982,10 @@ var fi_default = {
     map_style_toner: "Suuri kontrasti",
     map_height: "Kartan korkeus (px)",
     legend: "N\xE4yt\xE4 selite",
+    toggles: "N\xE4yt\xE4 sy\xF6tteiden valitsimet",
+    toggles_helper: "Kartan p\xE4\xE4ll\xE4 on jokaiselle sy\xF6tteelle painike, josta sen saa piiloon tai n\xE4kyviin. Vain kun sy\xF6tteit\xE4 on useampi.",
+    name: "Nimi sy\xF6tteen valitsimessa",
+    name_helper: "Lyhyt nimi sensorin nimen tilalle",
     list: "N\xE4yt\xE4 kohteet listana",
     list_height: "Listan korkeus (px)",
     list_height_helper: "Kun lista on kartan alla eik\xE4 kortin korkeutta ole rajattu. Kartan vieress\xE4 lista on koko kartan korkuinen.",
@@ -2195,6 +2215,7 @@ function parseOptions(raw) {
     mapStyle: parseMapStyle(config.map_style),
     mapHeight: parseHeight(config.map_height, DEFAULT_MAP_HEIGHT, "map_height"),
     legend: config.legend !== false,
+    toggles: config.toggles !== false && feeds.length > 1,
     list: config.list === true,
     listHeight: parseHeight(config.list_height, DEFAULT_LIST_HEIGHT, "list_height"),
     sort: typeof config.sort === "string" && config.sort.trim() ? config.sort.trim() : null,
@@ -2216,7 +2237,8 @@ function parseFeed(options) {
     labels: options.labels === true,
     glide: options.glide === true,
     frame: parseFrame(options.frame),
-    inList: options.in_list !== false
+    inList: options.in_list !== false,
+    name: typeof options.name === "string" && options.name.trim() ? options.name.trim() : null
   };
 }
 function parseStart(latitudeValue, longitudeValue, zoomValue) {
@@ -2276,6 +2298,7 @@ var CARD_DEFAULTS = {
   map_style: "default",
   map_height: DEFAULT_MAP_HEIGHT,
   legend: true,
+  toggles: true,
   list: false,
   list_height: DEFAULT_LIST_HEIGHT
 };
@@ -2290,12 +2313,13 @@ var FEED_DEFAULTS = {
   in_list: true
 };
 var MINUTES = { number: { min: 0, max: 1440, step: 1, mode: "box", unit_of_measurement: "min" } };
-function feedFields(type, hasArea, options, list = false) {
+function feedFields(type, hasArea, options, list = false, toggles = false) {
   const set = (name) => options[name] !== void 0 && options[name] !== null && options[name] !== "" && options[name] !== FEED_DEFAULTS[name];
   const late = type === null || type === "train" || type === "transit" || type === "other";
   const colorBy = late || set("color_by");
   const area = hasArea || set("show_area");
   const fields = [
+    ...toggles || set("name") ? ["name"] : [],
     ...colorBy ? ["color_by"] : [],
     ...colorBy && options.color_by === "delay" ? ["late_minutes", "very_late_minutes"] : [],
     ...type !== "sea" && type !== "weather" && type !== "nature" || set("max_age_minutes") ? ["max_age_minutes"] : [],
@@ -2312,6 +2336,7 @@ function feedFields(type, hasArea, options, list = false) {
 }
 function feedSchema(fields, text2) {
   const selectors = {
+    name: { text: {} },
     color_by: {
       select: { mode: "dropdown", options: ["kind", "delay"].map((value) => ({ value, label: text2(`editor.color_by_${value}`) })) }
     },
@@ -2330,6 +2355,8 @@ function feedSchema(fields, text2) {
 }
 function schema(hass, text2, entities, sort, config) {
   const list = config.list === true;
+  const several = entities.length > 1;
+  const toggles = several && config.toggles !== false;
   const feeds = Object.values(hass.states).filter((entity) => isMapFeed(entity)).map((entity) => entity.entity_id);
   return [
     { name: "title", selector: { text: {} } },
@@ -2355,7 +2382,7 @@ function schema(hass, text2, entities, sort, config) {
         type: "expandable",
         name: `feed_${index}`,
         title: entityName(hass, state) || String(entry.entity ?? ""),
-        schema: feedSchema(feedFields(feed?.type ?? null, feed?.area != null, entry, list), text2)
+        schema: feedSchema(feedFields(feed?.type ?? null, feed?.area != null, entry, list, toggles), text2)
       };
     }),
     {
@@ -2372,6 +2399,8 @@ function schema(hass, text2, entities, sort, config) {
         { name: "legend", selector: { boolean: {} } }
       ]
     },
+    // A single feed has no toggles to show. Turned off anyway, the switch still shows, so it can be turned on again.
+    ...several || config.toggles === false ? [{ name: "toggles", selector: { boolean: {} } }] : [],
     { name: "list", selector: { boolean: {} } },
     { name: "list_height", selector: { number: { min: 100, max: 1200, step: 10, mode: "box", unit_of_measurement: "px" } } },
     ...sortField(
@@ -35112,6 +35141,7 @@ var MapFeedCard = class extends i4 {
     this.mapError = "";
     this.wide = false;
     this.filled = 0;
+    this.hiddenFeeds = /* @__PURE__ */ new Set();
     this.closing = /* @__PURE__ */ new Set();
     this.compact = false;
     this.sortTight = false;
@@ -35237,7 +35267,7 @@ var MapFeedCard = class extends i4 {
     previous.themes?.theme !== this.hass?.themes?.theme || previous.selectedTheme !== this.hass?.selectedTheme || this.options.feeds.some(({ entity }) => previous.states[entity] !== this.hass?.states[entity]);
   }
   willUpdate(changed) {
-    if (this.ageing || changed.has("hass") || changed.has("options")) {
+    if (this.ageing || changed.has("hass") || changed.has("options") || changed.has("hiddenFeeds")) {
       this.view = this.buildView();
       this.rowsStale = true;
     }
@@ -35269,8 +35299,7 @@ var MapFeedCard = class extends i4 {
                 <div class="body">
                     <div class="map-wrap">
                         <div class="map"></div>
-                        ${this.options.legend && view?.legend.length ? this.legend(view.legend) : A}
-                        ${this.mapError ? b2`<div class="map-error">${this.mapError}</div>` : A}
+                        ${this.mapTop(view)} ${this.mapError ? b2`<div class="map-error">${this.mapError}</div>` : A}
                         ${!list && !this.wide ? this.sheet(view, selected) : A}
                         ${// Without the view, so the problems the list already shows aren't shown twice.
     list && selected && !selected.feed.inList ? this.sheet(void 0, selected) : A}
@@ -35287,7 +35316,11 @@ var MapFeedCard = class extends i4 {
         `;
   }
   nothingText() {
+    if (this.allHidden()) return this.text("toggles.all_hidden");
     return this.text(this.options?.feeds.length ? "common.nothing_to_show" : "common.no_feeds");
+  }
+  allHidden() {
+    return !!this.options?.toggles && this.options.feeds.every((feed) => this.hiddenFeeds.has(feed.entity));
   }
   /**
    * Narrow and without the list, the details go in a sheet over the bottom of the map, so the card keeps its size;
@@ -35326,7 +35359,8 @@ var MapFeedCard = class extends i4 {
   renderList(view, title) {
     const lists = view?.lists ?? [];
     const options = sortOptions(lists);
-    const key = this.sortKey !== void 0 ? this.sortKey : startingSort(this.options.sort, lists);
+    const chosen = this.sortKey !== void 0 && options.some((option) => option.key === this.sortKey);
+    const key = chosen ? this.sortKey : startingSort(this.options.sort, lists);
     const entries = sortRows(
       [...view?.items ?? []].filter(([, entry]) => entry.feed.inList).map(([itemKey, entry]) => ({ ...entry, key: itemKey })),
       key,
@@ -35358,7 +35392,7 @@ var MapFeedCard = class extends i4 {
             </div>
             <div class="rows">
                 ${view?.problems.map((problem) => b2`<div class="problem">${problem}</div>`)}
-                ${feeds.length === 0 ? b2`<div class="hint">${this.nothingText()}</div>` : A}
+                ${feeds.length === 0 || this.allHidden() ? b2`<div class="hint">${this.nothingText()}</div>` : A}
                 ${entries.map((entry) => this.listItem(entry))}
             </div>
         </div>`;
@@ -35560,7 +35594,7 @@ var MapFeedCard = class extends i4 {
   /** How far the legend and the note over the map reach into it, so a fit keeps the items at its edges clear of them. */
   covered() {
     const wrap2 = this.renderRoot.querySelector(".map-wrap");
-    const legend = this.renderRoot.querySelector(".map-wrap > .legend");
+    const legend = this.renderRoot.querySelector(".map-wrap > .map-top");
     const note = this.renderRoot.querySelector(".map-wrap > .map-note");
     return {
       top: legend ? legend.offsetTop + legend.offsetHeight : 0,
@@ -35698,6 +35732,7 @@ var MapFeedCard = class extends i4 {
       kinds.set(`${color3}|${label}`, { color: color3, label });
     };
     for (const feed of this.options?.feeds ?? []) {
+      if (this.options?.toggles && this.hiddenFeeds.has(feed.entity)) continue;
       const result = readFeed(this.hass?.states[feed.entity]);
       if (result.status !== "ok") {
         view.problems.push(this.problem(feed.entity, result.status));
@@ -35791,6 +35826,39 @@ var MapFeedCard = class extends i4 {
       ...shown.has("cancelled") ? [{ color: DELAY_COLORS.cancelled, label: this.text("legend.cancelled") }] : [],
       ...shown.has("unknown") ? [{ color: DELAY_COLORS.unknown, label: this.text("legend.unknown") }] : []
     ];
+  }
+  /**
+   * What sits over the map's top left corner: the feeds' toggles, and under them the legend. The toggles come first, so
+   * the one just tapped stays under the finger while the legend changes.
+   */
+  mapTop(view) {
+    const toggles = this.options.toggles;
+    const legend = this.options.legend && view?.legend.length;
+    if (!toggles && !legend) return A;
+    return b2`<div class="map-top">${toggles ? this.toggles() : A}${legend ? this.legend(view.legend) : A}</div>`;
+  }
+  toggles() {
+    return b2`<div class="toggles" role="group" aria-label=${this.text("toggles.label")}>
+            ${this.options.feeds.map((feed) => {
+      const shown = !this.hiddenFeeds.has(feed.entity);
+      const name = feed.name ?? (entityName(this.hass, this.hass?.states[feed.entity]) || feed.entity);
+      return b2`<button
+                    class=${e7({ toggle: true, off: !shown })}
+                    aria-pressed=${shown ? "true" : "false"}
+                    title=${`${name}
+${this.text(shown ? "toggles.hide" : "toggles.show")}`}
+                    @click=${() => this.toggleFeed(feed.entity)}
+                >
+                    <i></i><span>${name}</span>
+                </button>`;
+    })}
+        </div>`;
+  }
+  toggleFeed(entity) {
+    const hidden = new Set(this.hiddenFeeds);
+    if (!hidden.delete(entity)) hidden.add(entity);
+    this.hiddenFeeds = hidden;
+    void this.updateComplete.then(() => this.fitLegend());
   }
   legend(entries) {
     return b2`<div class="legend">
@@ -36398,14 +36466,71 @@ MapFeedCard.styles = [
                 }
             }
 
-            .legend {
+            .map-top {
                 position: absolute;
                 left: 10px;
                 top: 10px;
                 display: flex;
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 6px;
+                max-width: calc(100% - 70px);
+                /* The map is dragged through the gaps between the toggles and the legend. */
+                pointer-events: none;
+            }
+            .map-top > * {
+                pointer-events: auto;
+            }
+            .toggles {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 4px;
+            }
+            .toggle {
+                display: flex;
+                align-items: center;
+                gap: 5px;
+                font: inherit;
+                font-size: 11px;
+                padding: 4px 9px;
+                border: none;
+                max-width: 100%;
+                border-radius: 999px;
+                background: color-mix(in srgb, var(--card-background-color) 90%, transparent);
+                color: var(--primary-text-color);
+                cursor: pointer;
+            }
+            .toggle span {
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .toggle i {
+                flex: none;
+                box-sizing: border-box;
+                width: 9px;
+                height: 9px;
+                border-radius: 50%;
+                border: 1.5px solid var(--primary-color);
+                background: var(--primary-color);
+            }
+            .toggle.off {
+                color: var(--secondary-text-color);
+            }
+            .toggle.off i {
+                background: transparent;
+                border-color: var(--secondary-text-color);
+            }
+            .toggle:focus-visible {
+                outline: 2px solid var(--primary-color);
+                outline-offset: 1px;
+            }
+            .legend {
+                display: flex;
                 flex-wrap: wrap;
                 gap: 4px 10px;
-                max-width: calc(100% - 70px);
+                max-width: 100%;
+                box-sizing: border-box;
                 font-size: 11px;
                 padding: 6px 9px;
                 border-radius: 8px;
@@ -36779,6 +36904,9 @@ __decorateClass([
 __decorateClass([
   r5()
 ], MapFeedCard.prototype, "filled", 2);
+__decorateClass([
+  r5()
+], MapFeedCard.prototype, "hiddenFeeds", 2);
 __decorateClass([
   r5()
 ], MapFeedCard.prototype, "sortKey", 2);

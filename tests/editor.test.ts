@@ -32,6 +32,12 @@ describe("a feed's options in the editor", () => {
         expect(feedFields("air", false, { in_list: true })).not.toContain("in_list");
     });
 
+    it("offers a name for the feed's toggle only when the card has toggles, or one is set anyway", () => {
+        expect(feedFields("air", false, {}, false, true)[0]).toBe("name");
+        expect(feedFields("air", false, {})).not.toContain("name");
+        expect(feedFields("air", false, { name: "Planes" })).toContain("name");
+    });
+
     it("offers everything to a feed that doesn't say what it is", () => {
         expect(feedFields(null, true, { color_by: "delay", show_area: true })).toEqual([
             "color_by",
@@ -122,6 +128,25 @@ describe("the editor's feeds", () => {
             { type: "custom:map-feed-card", entities: ["sensor.trains"], latitude: 61.05, longitude: 28.19, zoom: 7.5 },
         ]);
         expect(element.isConnected).toBe(true);
+    });
+
+    it("offers the toggles' switch only with more than one feed, and leaves it out of the configuration while on", async () => {
+        type Entry = { name: string; schema?: Entry[] };
+        const names = (form: HTMLElement) => {
+            const all = (entries: Entry[]): string[] => entries.flatMap((entry) => [entry.name, ...all(entry.schema ?? [])]);
+            return all((form as unknown as { schema: Entry[] }).schema);
+        };
+        const single = await editor(["sensor.trains"]);
+        expect(names(single.form)).not.toContain("toggles");
+        expect(names(single.form)).not.toContain("name");
+        document.body.innerHTML = "";
+        const { form, change, configs } = await editor(["sensor.trains", "sensor.ships"]);
+        expect(names(form)).toContain("toggles");
+        expect(names(form)).toContain("name");
+        change({ toggles: true });
+        expect(configs.at(-1)).not.toHaveProperty("toggles");
+        change({ toggles: false });
+        expect(configs.at(-1)).toMatchObject({ toggles: false });
     });
 
     it("writes a feed's section back to that feed", async () => {

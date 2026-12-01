@@ -42,6 +42,12 @@
         "cancelled": "peruttu",
         "unknown": "ei myöhästymistietoa"
     },
+    "toggles": {
+        "label": "Kartalla näkyvät syötteet",
+        "hide": "Piilota kartalta",
+        "show": "Näytä kartalla",
+        "all_hidden": "Kaikki syötteet on piilotettu"
+    },
     "editor": {
         "title": "Otsikko",
         "entities": "Karttasyötteet",
@@ -64,6 +70,10 @@
         "map_style_toner": "Suuri kontrasti",
         "map_height": "Kartan korkeus (px)",
         "legend": "Näytä selite",
+        "toggles": "Näytä syötteiden valitsimet",
+        "toggles_helper": "Kartan päällä on jokaiselle syötteelle painike, josta sen saa piiloon tai näkyviin. Vain kun syötteitä on useampi.",
+        "name": "Nimi syötteen valitsimessa",
+        "name_helper": "Lyhyt nimi sensorin nimen tilalle",
         "list": "Näytä kohteet listana",
         "list_height": "Listan korkeus (px)",
         "list_height_helper": "Kun lista on kartan alla eikä kortin korkeutta ole rajattu. Kartan vieressä lista on koko kartan korkuinen.",
