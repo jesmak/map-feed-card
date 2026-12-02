@@ -52,6 +52,8 @@ export interface FeedOptions {
     inList: boolean;
     /** The feed's toggle's text; null = its sensor's name. */
     name: string | null;
+    /** The feed starts hidden, to be shown with its toggle; only while the card has toggles. */
+    hidden: boolean;
 }
 
 /** Where a map is, as [longitude, latitude] and MapLibre's zoom. */
@@ -117,6 +119,7 @@ function parseFeed(options: Record<string, unknown>): FeedOptions {
         frame: parseFrame(options.frame),
         inList: options.in_list !== false,
         name: typeof options.name === "string" && options.name.trim() ? options.name.trim() : null,
+        hidden: options.hidden === true,
     };
 }
 

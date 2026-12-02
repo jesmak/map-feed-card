@@ -81,20 +81,21 @@ The card needs Home Assistant 2026.9.3 or newer. Home Assistant serves the map t
 
 Each feed in `entities` can have options of its own:
 
-| Name                | Type    | Description                                                                                                                          | Default  |
-| ------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------ | -------- |
-| `entity`            | string  | The map feed sensor                                                                                                                  | required |
-| `name`              | string  | The feed's name on its toggle, in place of the sensor's                                                                              |          |
-| `color_by`          | string  | `kind` colours by what the item is, `delay` trains and public transport by how late they are                                         | `kind`   |
-| `late_minutes`      | number  | With `color_by: delay`, minutes late from which an item is yellow                                                                    | `3`      |
-| `very_late_minutes` | number  | With `color_by: delay`, minutes late from which an item is red                                                                       | `10`     |
-| `max_age_minutes`   | number  | Hide items whose position is older than this                                                                                         |          |
-| `show_area`         | boolean | Draw the area the feed covers, as a dashed outline                                                                                   | `false`  |
-| `area_color`        | string  | The area's colour, as a hex colour. By default a blue that suits the theme                                                           |          |
-| `labels`            | boolean | Show each item's name beside its marker                                                                                              | `false`  |
-| `glide`             | boolean | Move the markers smoothly between updates instead of jumping, an update behind                                                       | `false`  |
-| `frame`             | string  | Frame the map to the feed's `area` or `items` (its area while empty) when the card opens. `off` for a feed far wider than the others | `area`   |
-| `in_list`           | boolean | With `list`, show the feed's items in it. When off, they are only on the map, and a tapped one shows its details over the map        | `true`   |
+| Name                | Type    | Description                                                                                                                                                                                      | Default  |
+| ------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| `entity`            | string  | The map feed sensor                                                                                                                                                                              | required |
+| `name`              | string  | The feed's name on its toggle, in place of the sensor's                                                                                                                                          |          |
+| `hidden`            | boolean | Start with the feed hidden, to be shown with its toggle. It is hidden again when the page is reloaded, and doesn't frame the map when the card opens. Without `toggles` the feed is always shown | `false`  |
+| `color_by`          | string  | `kind` colours by what the item is, `delay` trains and public transport by how late they are                                                                                                     | `kind`   |
+| `late_minutes`      | number  | With `color_by: delay`, minutes late from which an item is yellow                                                                                                                                | `3`      |
+| `very_late_minutes` | number  | With `color_by: delay`, minutes late from which an item is red                                                                                                                                   | `10`     |
+| `max_age_minutes`   | number  | Hide items whose position is older than this                                                                                                                                                     |          |
+| `show_area`         | boolean | Draw the area the feed covers, as a dashed outline                                                                                                                                               | `false`  |
+| `area_color`        | string  | The area's colour, as a hex colour. By default a blue that suits the theme                                                                                                                       |          |
+| `labels`            | boolean | Show each item's name beside its marker                                                                                                                                                          | `false`  |
+| `glide`             | boolean | Move the markers smoothly between updates instead of jumping, an update behind                                                                                                                   | `false`  |
+| `frame`             | string  | Frame the map to the feed's `area` or `items` (its area while empty) when the card opens. `off` for a feed far wider than the others                                                             | `area`   |
+| `in_list`           | boolean | With `list`, show the feed's items in it. When off, they are only on the map, and a tapped one shows its details over the map                                                                    | `true`   |
 
 Every option is in the card's visual editor, which offers each feed only the options that make sense for its [type](docs/map-feed-format.md#feed-type), such as no delays for bird sightings,
 except `height_mode`, `height` and `max_height`, which are set in YAML. In a sections view the layout tab sets the

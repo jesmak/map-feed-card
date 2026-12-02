@@ -74,6 +74,8 @@
         "toggles_helper": "A button over the map for each feed hides or shows it with a tap. Only with more than one feed.",
         "name": "Name on the feed's toggle",
         "name_helper": "A short name in place of the sensor's",
+        "hidden": "Hidden when the card opens",
+        "hidden_helper": "The feed can be shown with its toggle. When the page is reloaded, it is hidden again.",
         "list": "Show the items as a list",
         "list_height": "List height (px)",
         "list_height_helper": "When the list is below the map and the card isn't held to a height. Beside the map, the list is as tall as the map.",

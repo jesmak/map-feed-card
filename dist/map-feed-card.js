@@ -1801,6 +1801,8 @@ var en_default = {
     toggles_helper: "A button over the map for each feed hides or shows it with a tap. Only with more than one feed.",
     name: "Name on the feed's toggle",
     name_helper: "A short name in place of the sensor's",
+    hidden: "Hidden when the card opens",
+    hidden_helper: "The feed can be shown with its toggle. When the page is reloaded, it is hidden again.",
     list: "Show the items as a list",
     list_height: "List height (px)",
     list_height_helper: "When the list is below the map and the card isn't held to a height. Beside the map, the list is as tall as the map.",
@@ -1986,6 +1988,8 @@ var fi_default = {
     toggles_helper: "Kartan p\xE4\xE4ll\xE4 on jokaiselle sy\xF6tteelle painike, josta sen saa piiloon tai n\xE4kyviin. Vain kun sy\xF6tteit\xE4 on useampi.",
     name: "Nimi sy\xF6tteen valitsimessa",
     name_helper: "Lyhyt nimi sensorin nimen tilalle",
+    hidden: "Piilossa kortin avautuessa",
+    hidden_helper: "Sy\xF6tteen saa n\xE4kyviin sen valitsimesta. Kun sivu ladataan uudelleen, se on taas piilossa.",
     list: "N\xE4yt\xE4 kohteet listana",
     list_height: "Listan korkeus (px)",
     list_height_helper: "Kun lista on kartan alla eik\xE4 kortin korkeutta ole rajattu. Kartan vieress\xE4 lista on koko kartan korkuinen.",
@@ -2238,7 +2242,8 @@ function parseFeed(options) {
     glide: options.glide === true,
     frame: parseFrame(options.frame),
     inList: options.in_list !== false,
-    name: typeof options.name === "string" && options.name.trim() ? options.name.trim() : null
+    name: typeof options.name === "string" && options.name.trim() ? options.name.trim() : null,
+    hidden: options.hidden === true
   };
 }
 function parseStart(latitudeValue, longitudeValue, zoomValue) {
@@ -2310,7 +2315,8 @@ var FEED_DEFAULTS = {
   labels: false,
   glide: false,
   frame: "area",
-  in_list: true
+  in_list: true,
+  hidden: false
 };
 var MINUTES = { number: { min: 0, max: 1440, step: 1, mode: "box", unit_of_measurement: "min" } };
 function feedFields(type, hasArea, options, list = false, toggles = false) {
@@ -2320,6 +2326,7 @@ function feedFields(type, hasArea, options, list = false, toggles = false) {
   const area = hasArea || set("show_area");
   const fields = [
     ...toggles || set("name") ? ["name"] : [],
+    ...toggles || set("hidden") ? ["hidden"] : [],
     ...colorBy ? ["color_by"] : [],
     ...colorBy && options.color_by === "delay" ? ["late_minutes", "very_late_minutes"] : [],
     ...type !== "sea" && type !== "weather" && type !== "nature" || set("max_age_minutes") ? ["max_age_minutes"] : [],
@@ -2337,6 +2344,7 @@ function feedFields(type, hasArea, options, list = false, toggles = false) {
 function feedSchema(fields, text2) {
   const selectors = {
     name: { text: {} },
+    hidden: { boolean: {} },
     color_by: {
       select: { mode: "dropdown", options: ["kind", "delay"].map((value) => ({ value, label: text2(`editor.color_by_${value}`) })) }
     },
@@ -35205,6 +35213,10 @@ var MapFeedCard = class extends i4 {
       this.fitted = false;
     }
     if (previous && JSON.stringify(previous.start) !== JSON.stringify(options.start)) this.startChanged = true;
+    const startHidden = (feeds) => feeds.filter((feed) => feed.hidden).map((feed) => feed.entity);
+    if (!previous || startHidden(previous.feeds).join() !== startHidden(options.feeds).join()) {
+      this.hiddenFeeds = new Set(startHidden(options.feeds));
+    }
     void this.map?.setStyle(options.mapStyle, this.dark(), this.themeColors());
   }
   getCardSize() {
@@ -36241,7 +36253,8 @@ MapFeedCard.styles = [
                 flex: 1 1 auto;
                 min-height: 0;
             }
-            .rows .problem {
+            .rows .problem,
+            .rows .hint {
                 margin: 10px 16px 0;
             }
             .row {
@@ -36492,8 +36505,8 @@ MapFeedCard.styles = [
                 gap: 5px;
                 font: inherit;
                 font-size: 11px;
-                padding: 4px 9px;
-                border: none;
+                padding: 3px 9px;
+                border: 1px solid var(--primary-color);
                 max-width: 100%;
                 border-radius: 999px;
                 background: color-mix(in srgb, var(--card-background-color) 90%, transparent);
@@ -36516,6 +36529,7 @@ MapFeedCard.styles = [
             }
             .toggle.off {
                 color: var(--secondary-text-color);
+                border-color: color-mix(in srgb, var(--secondary-text-color) 45%, transparent);
             }
             .toggle.off i {
                 background: transparent;

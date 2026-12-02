@@ -45,6 +45,7 @@ const FEED_DEFAULTS: Record<string, unknown> = {
     glide: false,
     frame: "area",
     in_list: true,
+    hidden: false,
 };
 
 const MINUTES = { number: { min: 0, max: 1440, step: 1, mode: "box", unit_of_measurement: "min" } };
@@ -52,7 +53,7 @@ const MINUTES = { number: { min: 0, max: 1440, step: 1, mode: "box", unit_of_mea
 /**
  * A feed's options that make sense for it: delays only for what can be late, an age limit for what has positions,
  * gliding for what moves, the area only when the feed has one, a place in the list only when the card has one, a name
- * for its toggle only when the card has toggles. A feed that doesn't say its type gets them all, since it could be
+ * for its toggle and its starting state only when the card has toggles. A feed that doesn't say its type gets them all, since it could be
  * anything.
  * Thresholds and the area's colour appear once the option they belong to is on. An option that doesn't make sense but
  * is set anyway, such as one left from the feed the entry had before, still shows, so it can be cleared.
@@ -71,6 +72,7 @@ export function feedFields(
     const area = hasArea || set("show_area");
     const fields = [
         ...(toggles || set("name") ? ["name"] : []),
+        ...(toggles || set("hidden") ? ["hidden"] : []),
         ...(colorBy ? ["color_by"] : []),
         ...(colorBy && options.color_by === "delay" ? ["late_minutes", "very_late_minutes"] : []),
         ...((type !== "sea" && type !== "weather" && type !== "nature") || set("max_age_minutes") ? ["max_age_minutes"] : []),
@@ -90,6 +92,7 @@ export function feedFields(
 function feedSchema(fields: string[], text: (key: string) => string) {
     const selectors: Record<string, unknown> = {
         name: { text: {} },
+        hidden: { boolean: {} },
         color_by: {
             select: { mode: "dropdown", options: ["kind", "delay"].map((value) => ({ value, label: text(`editor.color_by_${value}`) })) },
         },

@@ -33,8 +33,12 @@ describe("a feed's options in the editor", () => {
     });
 
     it("offers a name for the feed's toggle only when the card has toggles, or one is set anyway", () => {
-        expect(feedFields("air", false, {}, false, true)[0]).toBe("name");
+        expect(feedFields("air", false, {}, false, true).slice(0, 2)).toEqual(["name", "hidden"]);
         expect(feedFields("air", false, {})).not.toContain("name");
+        expect(feedFields("air", false, {})).not.toContain("hidden");
+        expect(feedFields("air", false, { hidden: true })).toContain("hidden");
+        // The default, left in the entry by the form, is no reason to show it.
+        expect(feedFields("air", false, { hidden: false })).not.toContain("hidden");
         expect(feedFields("air", false, { name: "Planes" })).toContain("name");
     });
 

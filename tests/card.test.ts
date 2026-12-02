@@ -514,6 +514,31 @@ describe("map-feed-card", () => {
             expect(card.shadowRoot!.querySelector(".list .hint")!.textContent!.trim()).toBe("Every feed is hidden");
         });
 
+        it("start with a feed hidden as configured, and start over when the configuration changes it", async () => {
+            const card = await mount({ entities: ["sensor.trains", { entity: "sensor.ships", hidden: true }] }, states());
+            const keys = () => (drawn.updates.at(-1)!.points as Array<{ key: string }>).map(({ key }) => key.split("|")[0]);
+            expect(keys()).toEqual(["sensor.trains"]);
+            expect(toggles(card).map((toggle) => toggle.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
+            // A tap shows it, and a change elsewhere in the configuration leaves the taps as they are.
+            await tap(card, 1);
+            card.setConfig({
+                type: "custom:map-feed-card",
+                title: "Map",
+                entities: ["sensor.trains", { entity: "sensor.ships", hidden: true }],
+            });
+            await card.updateComplete;
+            expect(keys()).toEqual(["sensor.trains", "sensor.ships"]);
+            card.setConfig({ type: "custom:map-feed-card", entities: [{ entity: "sensor.trains", hidden: true }, "sensor.ships"] });
+            await card.updateComplete;
+            expect(keys()).toEqual(["sensor.ships"]);
+        });
+
+        it("show a feed configured hidden when the card has no toggles to show it with", async () => {
+            const card = await mount({ toggles: false, entities: ["sensor.trains", { entity: "sensor.ships", hidden: true }] }, states());
+            expect((drawn.updates.at(-1)!.points as unknown[]).length).toBe(2);
+            expect(toggles(card)).toHaveLength(0);
+        });
+
         it("hide a feed's problem with it", async () => {
             const card = await mount({ entities: ["sensor.trains", "sensor.gone"] }, states());
             expect(shadowText(card)).toContain("sensor.gone");

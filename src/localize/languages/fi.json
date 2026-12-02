@@ -74,6 +74,8 @@
         "toggles_helper": "Kartan päällä on jokaiselle syötteelle painike, josta sen saa piiloon tai näkyviin. Vain kun syötteitä on useampi.",
         "name": "Nimi syötteen valitsimessa",
         "name_helper": "Lyhyt nimi sensorin nimen tilalle",
+        "hidden": "Piilossa kortin avautuessa",
+        "hidden_helper": "Syötteen saa näkyviin sen valitsimesta. Kun sivu ladataan uudelleen, se on taas piilossa.",
         "list": "Näytä kohteet listana",
         "list_height": "Listan korkeus (px)",
         "list_height_helper": "Kun lista on kartan alla eikä kortin korkeutta ole rajattu. Kartan vieressä lista on koko kartan korkuinen.",

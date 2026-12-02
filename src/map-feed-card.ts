@@ -230,8 +230,8 @@ export class MapFeedCard extends LitElement {
     @state() private filled = 0;
     private frame?: number;
     /**
-     * The feeds hidden with their toggles, by entity id. Kept only until the page is loaded again, so a wall tablet
-     * can't keep one hidden for good.
+     * The feeds hidden with their toggles, by entity id, starting from those the configuration hides. Kept only until
+     * the page is loaded again, so a wall tablet can't keep one hidden for good.
      */
     @state() private hiddenFeeds: ReadonlySet<string> = new Set();
     /** The list's order as chosen on the card; undefined until someone chooses. */
@@ -324,6 +324,11 @@ export class MapFeedCard extends LitElement {
             this.fitted = false;
         }
         if (previous && JSON.stringify(previous.start) !== JSON.stringify(options.start)) this.startChanged = true;
+        // The feeds start as the configuration says, and start over when it says otherwise, as in the editor's preview.
+        const startHidden = (feeds: FeedOptions[]) => feeds.filter((feed) => feed.hidden).map((feed) => feed.entity);
+        if (!previous || startHidden(previous.feeds).join() !== startHidden(options.feeds).join()) {
+            this.hiddenFeeds = new Set(startHidden(options.feeds));
+        }
         void this.map?.setStyle(options.mapStyle, this.dark(), this.themeColors());
     }
 
@@ -956,8 +961,8 @@ export class MapFeedCard extends LitElement {
             kinds.set(`${color}|${label}`, { color, label });
         };
         for (const feed of this.options?.feeds ?? []) {
-            // A hidden feed leaves nothing behind, not even its problems. It is out of the framing too, which matters only
-            // while the map hasn't been framed yet: the card opens with every feed shown.
+            // A hidden feed leaves nothing behind, not even its problems. It is out of the framing too: one that starts
+            // hidden doesn't frame the map, and one hidden later doesn't move it, as the map is framed only once.
             if (this.options?.toggles && this.hiddenFeeds.has(feed.entity)) continue;
             const result = readFeed(this.hass?.states[feed.entity]);
             if (result.status !== "ok") {
@@ -1496,7 +1501,8 @@ export class MapFeedCard extends LitElement {
                 flex: 1 1 auto;
                 min-height: 0;
             }
-            .rows .problem {
+            .rows .problem,
+            .rows .hint {
                 margin: 10px 16px 0;
             }
             .row {
@@ -1747,8 +1753,8 @@ export class MapFeedCard extends LitElement {
                 gap: 5px;
                 font: inherit;
                 font-size: 11px;
-                padding: 4px 9px;
-                border: none;
+                padding: 3px 9px;
+                border: 1px solid var(--primary-color);
                 max-width: 100%;
                 border-radius: 999px;
                 background: color-mix(in srgb, var(--card-background-color) 90%, transparent);
@@ -1771,6 +1777,7 @@ export class MapFeedCard extends LitElement {
             }
             .toggle.off {
                 color: var(--secondary-text-color);
+                border-color: color-mix(in srgb, var(--secondary-text-color) 45%, transparent);
             }
             .toggle.off i {
                 background: transparent;

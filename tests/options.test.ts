@@ -19,6 +19,7 @@ describe("parseOptions", () => {
                     frame: "area",
                     inList: true,
                     name: null,
+                    hidden: false,
                 },
             ],
             mapStyle: "default",
@@ -43,6 +44,11 @@ describe("parseOptions", () => {
             entities: [{ entity: "sensor.trains", name: " Trains " }, { entity: "sensor.buses", name: " " }, "sensor.ships"],
         });
         expect(feeds.map((feed) => feed.name)).toEqual(["Trains", null, null]);
+    });
+
+    it("reads whether a feed starts hidden", () => {
+        const { feeds } = parseOptions({ entities: [{ entity: "sensor.trains", hidden: true }, "sensor.buses"] });
+        expect(feeds.map((feed) => feed.hidden)).toEqual([true, false]);
     });
 
     it("reads each feed's own options", () => {
