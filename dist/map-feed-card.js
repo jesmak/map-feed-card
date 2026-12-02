@@ -1,4 +1,4 @@
-/*! map-feed-card 1.7.0 | MIT License */
+/*! map-feed-card 1.8.0 | MIT License */
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
@@ -35209,7 +35209,7 @@ var TITLE_PX = 48;
 var BORDER_PX = 2;
 console.info(
   `%c  MAP-FEED-CARD 
-%c  ${"1.7.0"}    `,
+%c  ${"1.8.0"}    `,
   "color: orange; font-weight: bold; background: black",
   "color: white; font-weight: bold; background: dimgray"
 );
