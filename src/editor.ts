@@ -1,22 +1,39 @@
-/** The card's visual editor: the feeds with their own options, then the map's. */
+/**
+ * The card's visual editor: the header, the feeds, each opening its own options under it, then what the card shows. The
+ * rows or height a card is held to where there is no layout tab, the map's height in pixels and hiding the scrollbar are
+ * set in YAML only.
+ */
 import { LitElement, css, html, nothing } from "lit";
 import type { TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 
+import {
+    dropdown,
+    editorHelperStyle,
+    editorList,
+    editorListStyle,
+    editorTools,
+    helperOf,
+    listRowsField,
+    shownField,
+    Typing,
+    typedOnly,
+    type ItemRow,
+} from "./editor-parts";
 import { isMapFeed, readFeed, type FeedType } from "./feed";
-import { scrollIndicatorData, scrollIndicatorSchema, tidyScrollIndicator } from "./fade";
 import { entityName, type HomeAssistant } from "./hass";
-import { rowStepData, rowStepSchema, tidyRowStep, type RowStepConfig } from "./rows";
+import { heightStyle } from "./list-size";
 import { browserLanguage, translate } from "./localize/localize";
 import { sortOptions } from "./list";
 import {
     DEFAULT_DELAY_THRESHOLDS,
-    DEFAULT_LIST_HEIGHT,
-    DEFAULT_MAP_HEIGHT,
-    DEFAULT_SCROLL_INDICATOR,
+    DEFAULT_MAP_LIST_ROWS,
+    DEFAULT_MAP_ROWS,
     FRAMES,
     MAP_STYLES,
+    MAX_MAP_ROWS,
     MAX_START_ZOOM,
+    MIN_MAP_ROWS,
     parseFrame,
     type MapView,
 } from "./options";
@@ -30,11 +47,11 @@ type FeedEntry = Record<string, unknown> & { entity?: string };
 /** Shown in the form but left out of the configuration. */
 const CARD_DEFAULTS: Record<string, unknown> = {
     map_style: "default",
-    map_height: DEFAULT_MAP_HEIGHT,
+    map_rows: DEFAULT_MAP_ROWS,
     legend: true,
     toggles: true,
     list: false,
-    list_height: DEFAULT_LIST_HEIGHT,
+    list_rows: DEFAULT_MAP_LIST_ROWS,
 };
 const FEED_DEFAULTS: Record<string, unknown> = {
     color_by: "kind",
@@ -89,13 +106,10 @@ export function feedFields(
     return fields;
 }
 
-function feedSchema(fields: string[], text: (key: string) => string) {
+function feedSchema(fields: string[], feeds: string[], text: (key: string) => string) {
     const selectors: Record<string, unknown> = {
         name: { text: {} },
         hidden: { boolean: {} },
-        color_by: {
-            select: { mode: "dropdown", options: ["kind", "delay"].map((value) => ({ value, label: text(`editor.color_by_${value}`) })) },
-        },
         late_minutes: MINUTES,
         very_late_minutes: MINUTES,
         // The card refuses 0, which would hide everything.
@@ -104,83 +118,52 @@ function feedSchema(fields: string[], text: (key: string) => string) {
         glide: { boolean: {} },
         show_area: { boolean: {} },
         area_color: { text: {} },
-        frame: { select: { mode: "dropdown", options: FRAMES.map((value) => ({ value, label: text(`editor.frame_${value}`) })) } },
         in_list: { boolean: {} },
     };
-    return fields.map((name) => ({ name, selector: selectors[name] }));
-}
-
-function schema(hass: HomeAssistant, text: (key: string) => string, entities: FeedEntry[], sort: unknown, config: RowStepConfig) {
-    const list = (config as Record<string, unknown>).list === true;
-    const several = entities.length > 1;
-    const toggles = several && (config as Record<string, unknown>).toggles !== false;
-    const feeds = Object.values(hass.states)
-        .filter((entity) => isMapFeed(entity))
-        .map((entity) => entity!.entity_id);
+    const dropdowns: Record<string, readonly string[]> = { color_by: ["kind", "delay"], frame: FRAMES };
     return [
-        { name: "title", selector: { text: {} } },
-        {
-            name: "entities",
-            required: true,
-            selector: {
-                object: {
-                    multiple: true,
-                    label_field: "entity",
-                    fields: {
-                        entity: { label: text("editor.entity"), required: true, selector: { entity: { include_entities: feeds } } },
-                    },
-                },
-            },
-        },
-        // Each feed's own options in a section of its own, since what makes sense depends on the feed.
-        ...entities.map((entry, index) => {
-            const state = hass.states[String(entry.entity ?? "")];
-            const result = readFeed(state);
-            const feed = result.status === "ok" ? result.feed : null;
-            return {
-                type: "expandable",
-                name: `feed_${index}`,
-                title: entityName(hass, state) || String(entry.entity ?? ""),
-                schema: feedSchema(feedFields(feed?.type ?? null, feed?.area != null, entry, list, toggles), text),
-            };
-        }),
-        {
-            name: "map_style",
-            selector: {
-                select: { mode: "dropdown", options: MAP_STYLES.map((value) => ({ value, label: text(`editor.map_style_${value}`) })) },
-            },
-        },
-        {
-            type: "grid",
-            name: "",
-            schema: [
-                { name: "map_height", selector: { number: { min: 100, max: 1200, step: 10, mode: "box", unit_of_measurement: "px" } } },
-                { name: "legend", selector: { boolean: {} } },
-            ],
-        },
-        // A single feed has no toggles to show. Turned off anyway, the switch still shows, so it can be turned on again.
-        ...(several || (config as Record<string, unknown>).toggles === false ? [{ name: "toggles", selector: { boolean: {} } }] : []),
-        { name: "list", selector: { boolean: {} } },
-        { name: "list_height", selector: { number: { min: 100, max: 1200, step: 10, mode: "box", unit_of_measurement: "px" } } },
-        ...sortField(
-            hass,
-            entities.map((entry) => String(entry.entity ?? "")),
-            sort,
-        ),
-        ...rowStepSchema(config, text),
-        ...scrollIndicatorSchema(text),
-        {
-            type: "grid",
-            name: "",
-            column_min_width: "100px",
-            schema: [
-                { name: "latitude", selector: { number: { min: -90, max: 90, step: 0.0001, mode: "box" } } },
-                { name: "longitude", selector: { number: { min: -180, max: 180, step: 0.0001, mode: "box" } } },
-                { name: "zoom", selector: { number: { min: 0, max: MAX_START_ZOOM, step: 0.1, mode: "box" } } },
-            ],
-        },
+        { name: "entity", required: true, selector: { entity: { include_entities: feeds } } },
+        ...fields.map((name) => (dropdowns[name] ? dropdown(name, dropdowns[name], text) : { name, selector: selectors[name] })),
     ];
 }
+
+/** The parts of the card to tick. One feed has no toggles to show, but ones turned off anyway can still be turned on again. */
+export function partsOf(config: Record<string, unknown>, feeds: number): string[] {
+    return [...(feeds > 1 || config.toggles === false ? ["toggles"] : []), "legend", "list"];
+}
+
+function cardSchema(hass: HomeAssistant, config: Record<string, unknown>, entities: string[], text: (key: string) => string) {
+    const held = heightStyle(config, "grid") !== "";
+    const list = config.list === true;
+    return [
+        dropdown("map_style", MAP_STYLES, text),
+        // Held to a height, the map takes the room there is, unless the list is under it.
+        ...((held && !list) || config.map_height != null
+            ? []
+            : [{ name: "map_rows", selector: { number: { min: MIN_MAP_ROWS, max: MAX_MAP_ROWS, step: 1, mode: "box" } } }]),
+        shownField(partsOf(config, entities.length), (part) => text(`editor.shown_${part}`)),
+        ...(list ? sortField(hass, entities, config.sort) : []),
+        ...(list ? listRowsField(held) : []),
+    ];
+}
+
+const START_SCHEMA = [
+    {
+        type: "grid",
+        name: "",
+        column_min_width: "100px",
+        schema: [
+            { name: "latitude", selector: { number: { min: -90, max: 90, step: 0.0001, mode: "box" } } },
+            { name: "longitude", selector: { number: { min: -180, max: 180, step: 0.0001, mode: "box" } } },
+            { name: "zoom", selector: { number: { min: 0, max: MAX_START_ZOOM, step: 0.1, mode: "box" } } },
+        ],
+    },
+];
+
+const HEADER_SCHEMA = [
+    { name: "title", selector: { text: {} } },
+    { name: "icon", selector: { icon: {} } },
+];
 
 /** The orders the chosen feeds offer, read from the feeds themselves; nothing to choose when they offer none. */
 function sortField(hass: HomeAssistant, entities: string[], sort: unknown) {
@@ -227,45 +210,140 @@ function findDeep(root: ParentNode, tag: string): Element | null {
 export class MapFeedCardEditor extends LitElement {
     @property({ attribute: false }) public hass?: HomeAssistant;
     @state() private config: Record<string, unknown> = { type: "custom:map-feed-card", entities: [] };
-    /** The feeds as the form was last drawn with them. */
-    private entities: FeedEntry[] = [];
+    /** The feed whose options are open, one at a time. */
+    @state() private open?: number;
+    private typing = new Typing(this, () => this.send());
 
     public setConfig(config: Record<string, unknown>): void {
         this.config = { ...config };
     }
 
+    /** Every feed as an object, as a plain entity id is one with nothing but its entity. */
+    private feeds(): FeedEntry[] {
+        return (Array.isArray(this.config.entities) ? this.config.entities : []).map((entry: unknown) =>
+            typeof entry === "string" ? { entity: entry } : { ...(entry as FeedEntry) },
+        );
+    }
+
     protected render(): TemplateResult | typeof nothing {
         if (!this.hass) return nothing;
-        // The form edits every feed as an object, with its defaults filled in; plain entity ids are expanded for it.
-        const entities = (Array.isArray(this.config.entities) ? this.config.entities : []).map((entry: unknown) => {
-            const feed: FeedEntry = { ...FEED_DEFAULTS, ...(typeof entry === "string" ? { entity: entry } : (entry as FeedEntry)) };
-            // A frame of true or false is shown as the value it means, and written as that once the feed is edited.
-            if (typeof feed.frame === "boolean") feed.frame = parseFrame(feed.frame);
-            return feed;
-        });
-        // Each feed's section edits a copy of its entry; valueChanged writes it back.
-        const sections = Object.fromEntries(entities.map((entry, index) => [`feed_${index}`, entry]));
-        this.entities = entities;
-        return html`
-            <ha-form
+        const entities = this.feeds().map((feed) => String(feed.entity ?? ""));
+        const shown = partsOf(this.config, entities.length).filter((part) => this.config[part] ?? CARD_DEFAULTS[part]);
+        const form = (schema: unknown[]) =>
+            html`<ha-form
                 .hass=${this.hass}
-                .data=${{ ...CARD_DEFAULTS, ...scrollIndicatorData(rowStepData(this.config), DEFAULT_SCROLL_INDICATOR), entities, ...sections }}
-                .schema=${schema(this.hass, (key) => this.text(key), entities, this.config.sort, this.config)}
-                .computeLabel=${(entry: SchemaEntry) => this.text(`editor.${entry.name}`)}
-                .computeHelper=${(entry: SchemaEntry) => this.helper(entry.name)}
-                @value-changed=${this.valueChanged}
-            ></ha-form>
-            <p class="start">${this.text("editor.start_helper")}</p>
+                .data=${{ ...CARD_DEFAULTS, ...this.config, shown }}
+                .schema=${schema}
+                .computeLabel=${this.label}
+                .computeHelper=${this.helper}
+                @value-changed=${this.cardChanged}
+            ></ha-form>`;
+        return html`
+            ${form(HEADER_SCHEMA)} ${this.feedList()}
+            <div class="editor-helper">${this.text("editor.entities_helper")}</div>
+            ${form(cardSchema(this.hass, this.config, entities, (key) => this.text(key)))}
+            <div class="editor-helper start">${this.text("editor.start_helper")}</div>
+            ${form(START_SCHEMA)}
             <ha-button appearance="plain" @click=${this.usePreviewView}>${this.text("editor.use_preview_view")}</ha-button>
         `;
+    }
+
+    private feedList(): TemplateResult {
+        const feeds = this.feeds();
+        const row = (feed: FeedEntry, index: number): ItemRow => {
+            const open = this.open === index;
+            const state = this.hass!.states[String(feed.entity ?? "")];
+            return {
+                icon: (state?.attributes.icon as string | undefined) || "mdi:map-marker-outline",
+                title: feed.name ? String(feed.name) : entityName(this.hass, state) || feed.entity || this.text("editor.feed_new"),
+                sub: feed.entity,
+                open,
+                toggle: () => (this.open = open ? undefined : index),
+                tools: editorTools(
+                    index,
+                    feeds.length,
+                    { up: this.text("editor.move_up"), down: this.text("editor.move_down"), remove: this.text("editor.remove") },
+                    (by) => this.moveFeed(index, by),
+                    () => {
+                        this.open = undefined;
+                        this.setFeeds(feeds.filter((_, i) => i !== index));
+                    },
+                ),
+                form: () => this.feedForm(feed, index, feeds.length),
+            };
+        };
+        return editorList(
+            feeds.map(row),
+            { heading: this.text("editor.entities"), none: this.text("editor.entities_none"), add: this.text("editor.feed_add") },
+            () => {
+                this.open = feeds.length;
+                this.setFeeds([...feeds, { entity: "" }]);
+            },
+        );
+    }
+
+    private feedForm(feed: FeedEntry, index: number, count: number): TemplateResult {
+        const result = readFeed(this.hass!.states[String(feed.entity ?? "")]);
+        const read = result.status === "ok" ? result.feed : null;
+        const toggles = count > 1 && this.config.toggles !== false;
+        // A frame of true or false is shown as the value it means, and written as that once the feed is edited.
+        const data = { ...FEED_DEFAULTS, ...feed, ...(typeof feed.frame === "boolean" ? { frame: parseFrame(feed.frame) } : {}) };
+        const fields = feedFields(read?.type ?? null, read?.area != null, data, this.config.list === true, toggles);
+        const offered = Object.values(this.hass!.states)
+            .filter((entity) => isMapFeed(entity))
+            .map((entity) => entity!.entity_id);
+        return html`<ha-form
+            .hass=${this.hass}
+            .data=${data}
+            .schema=${feedSchema(fields, offered, (key) => this.text(key))}
+            .computeLabel=${this.label}
+            .computeHelper=${this.helper}
+            @value-changed=${(event: CustomEvent<{ value: FeedEntry }>) => {
+                event.stopPropagation();
+                const value = event.detail.value;
+                const next = this.feeds();
+                next[index] = value;
+                this.setFeeds(next, typedOnly(value, data, ["name", "area_color"]));
+            }}
+        ></ha-form>`;
+    }
+
+    private moveFeed(index: number, by: number): void {
+        const feeds = this.feeds();
+        const target = index + by;
+        if (target < 0 || target >= feeds.length) return;
+        [feeds[index], feeds[target]] = [feeds[target]!, feeds[index]!];
+        if (this.open !== undefined) this.open = this.open === index ? target : this.open === target ? index : this.open;
+        this.setFeeds(feeds);
+    }
+
+    private setFeeds(feeds: FeedEntry[], typed = false): void {
+        this.config = { ...this.config, entities: feeds };
+        this.typing.changed(typed);
+    }
+
+    private readonly cardChanged = (event: CustomEvent<{ value: Record<string, unknown> }>): void => {
+        event.stopPropagation();
+        const { shown, ...value } = event.detail.value;
+        const before = this.config;
+        const offered = partsOf(before, this.feeds().length);
+        const parts = Object.fromEntries(offered.map((part) => [part, (shown as string[] | undefined)?.includes(part) ?? false]));
+        this.config = withoutDefaults({ ...value, ...parts }, CARD_DEFAULTS);
+        this.typing.changed(typedOnly(this.config, before, ["title"]));
+    };
+
+    /** A feed added but not picked yet has its row here, and is left out of the configuration. */
+    private send(): void {
+        const config = { ...this.config, entities: compactFeeds(this.feeds()) };
+        this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
     }
 
     /** Writes where the preview's map is now as the view the map starts in. */
     private usePreviewView(): void {
         const view = this.previewCard()?.mapView;
         if (!view) return;
-        const config = { ...this.config, longitude: view.center[0], latitude: view.center[1], zoom: view.zoom };
-        this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+        this.config = { ...this.config, longitude: view.center[0], latitude: view.center[1], zoom: view.zoom };
+        this.typing.changed(false);
     }
 
     /**
@@ -280,41 +358,22 @@ export class MapFeedCardEditor extends LitElement {
         return null;
     }
 
-    static styles = css`
-        .start {
-            margin: 16px 0 8px;
-            color: var(--secondary-text-color);
-            font-size: 14px;
-        }
-    `;
+    static styles = [
+        editorListStyle,
+        editorHelperStyle,
+        css`
+            .start {
+                margin: 24px 0 8px;
+            }
+        `,
+    ];
 
-    private valueChanged(event: CustomEvent<{ value: Record<string, unknown> }>): void {
-        const value = event.detail.value;
-        let entities = (Array.isArray(value.entities) ? value.entities : []) as FeedEntry[];
-        // The sections follow the list's order as it was drawn. When the list itself changed (a feed added, removed or
-        // moved), its entries already carry their options; otherwise a section changed, and it goes back to its feed.
-        if (JSON.stringify(entities) === JSON.stringify(this.entities)) {
-            entities = entities.map((entry, index) => ({
-                ...entry,
-                ...(value[`feed_${index}`] as FeedEntry | undefined),
-                entity: entry.entity,
-            }));
-        }
-        const rest = Object.fromEntries(Object.entries(value).filter(([key]) => key !== "entities" && !key.startsWith("feed_")));
-        const config = tidyScrollIndicator(tidyRowStep(withoutDefaults(rest, CARD_DEFAULTS)), DEFAULT_SCROLL_INDICATOR);
-        config.type = value.type ?? "custom:map-feed-card";
-        config.entities = compactFeeds(entities);
-        this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
-    }
+    private readonly label = (entry: SchemaEntry): string => this.text(`editor.${entry.name}`);
+
+    private readonly helper = (entry: SchemaEntry): string | undefined => helperOf((key) => this.text(key), entry.name);
 
     private text(key: string): string {
         return translate(this.hass?.locale?.language ?? this.hass?.language ?? browserLanguage(), key);
-    }
-
-    private helper(name: string): string | undefined {
-        const key = `editor.${name}_helper`;
-        const helper = this.text(key);
-        return helper === key ? undefined : helper;
     }
 }
 

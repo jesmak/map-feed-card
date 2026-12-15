@@ -4,7 +4,7 @@ import { besidesRow, delayText, formatAge, groups, speedText, statusLine, titleI
 import type { FeedPoint } from "../src/feed";
 import en from "../src/localize/languages/en.json";
 import fi from "../src/localize/languages/fi.json";
-import { delayClass, KIND_COLORS, kindColor, markerHtml, textOn } from "../src/style";
+import { delayClass, KIND_COLORS, kindColor, markerHtml, textHtml, textOn } from "../src/style";
 
 /** English as the card has it, so the expectations read like the card. */
 const text: Text = (key, values = {}) => {
@@ -182,5 +182,14 @@ describe("markers and colours", () => {
         expect(textOn("#f9a825")).toBe("#1c1c1c");
         expect(textOn("#c62828")).toBe("#ffffff");
         expect(textOn("#fff")).toBe("#1c1c1c");
+    });
+});
+
+describe("a feed's text", () => {
+    it("has its arrows drawn and everything else escaped", () => {
+        const text = textHtml("→ <b>Helsinki</b> → Oulu");
+        expect(text.match(/<svg/g)).toHaveLength(2);
+        expect(text).not.toMatch(/<b>|<\/svg>→/);
+        expect(text.startsWith('<svg class="to start"')).toBe(true);
     });
 });

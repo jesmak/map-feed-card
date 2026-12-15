@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { compactFeeds, feedFields, MapFeedCardEditor } from "../src/editor";
+import { compactFeeds, feedFields, MapFeedCardEditor, partsOf } from "../src/editor";
 import type { HomeAssistant } from "../src/hass";
 import { feedState, shipFeature, trainFeature } from "./support/fakes";
 
@@ -89,7 +89,7 @@ describe("a feed's options in the configuration", () => {
 });
 
 describe("the editor's feeds", () => {
-    async function editor(entities: unknown[], parent: ParentNode = document.body) {
+    async function editor(entities: unknown[], parent: ParentNode = document.body, extra: Record<string, unknown> = {}) {
         const element = document.createElement("map-feed-card-editor") as MapFeedCardEditor;
         element.hass = {
             states: {
@@ -97,15 +97,22 @@ describe("the editor's feeds", () => {
                 "sensor.ships": feedState("sensor.ships", [shipFeature()], { feed_type: "ship" }),
             },
         } as unknown as HomeAssistant;
-        element.setConfig({ type: "custom:map-feed-card", entities });
+        element.setConfig({ type: "custom:map-feed-card", entities, ...extra });
         parent.append(element);
         await element.updateComplete;
         const configs: Array<Record<string, unknown>> = [];
         element.addEventListener("config-changed", (event) => configs.push((event as CustomEvent).detail.config));
-        const form = element.shadowRoot!.querySelector("ha-form") as HTMLElement & { data: Record<string, unknown> };
-        const change = (value: Record<string, unknown>) =>
-            form.dispatchEvent(new CustomEvent("value-changed", { detail: { value: { ...form.data, ...value } } }));
-        return { form, change, configs, element };
+        type Form = HTMLElement & { data: Record<string, unknown>; schema: Array<{ name: string }> };
+        /** The form that has a field, as the editor has several. */
+        const form = (field: string) =>
+            [...element.shadowRoot!.querySelectorAll<Form>("ha-form")].find((one) => one.schema.some(({ name }) => name === field))!;
+        const change = async (field: string, value: unknown) => {
+            const one = form(field);
+            one.dispatchEvent(new CustomEvent("value-changed", { detail: { value: { ...one.data, [field]: value } } }));
+            await element.updateComplete;
+        };
+        const buttons = (label: string) => [...element.shadowRoot!.querySelectorAll<HTMLElement>(`[title="${label}"]`)];
+        return { form, change, buttons, configs, element };
     }
 
     it("writes its preview's view as the view the map starts in, when its button is pressed", async () => {
@@ -116,8 +123,8 @@ describe("the editor's feeds", () => {
         const pane = document.createElement("div");
         const previewPane = document.createElement("div");
         dialog.append(pane, previewPane);
-        const { form, configs, element } = await editor(["sensor.trains"], pane.attachShadow({ mode: "open" }));
-        const button = form.parentNode!.querySelector("ha-button") as HTMLElement;
+        const { configs, element } = await editor(["sensor.trains"], pane.attachShadow({ mode: "open" }));
+        const button = element.shadowRoot!.querySelector("ha-button[appearance=plain]:last-of-type") as HTMLElement;
         // No preview yet, or one whose map couldn't be drawn.
         button.click();
         const card = Object.assign(document.createElement("map-feed-card"), { mapView: null as unknown });
@@ -131,50 +138,62 @@ describe("the editor's feeds", () => {
         expect(configs).toEqual([
             { type: "custom:map-feed-card", entities: ["sensor.trains"], latitude: 61.05, longitude: 28.19, zoom: 7.5 },
         ]);
-        expect(element.isConnected).toBe(true);
+        // A feed added but not picked yet stays out of this too.
+        element["setFeeds"]([{ entity: "sensor.trains" }, { entity: "" }]);
+        button.click();
+        expect(configs.at(-1)).toMatchObject({ entities: ["sensor.trains"], zoom: 7.5 });
     });
 
-    it("offers the toggles' switch only with more than one feed, and leaves it out of the configuration while on", async () => {
-        type Entry = { name: string; schema?: Entry[] };
-        const names = (form: HTMLElement) => {
-            const all = (entries: Entry[]): string[] => entries.flatMap((entry) => [entry.name, ...all(entry.schema ?? [])]);
-            return all((form as unknown as { schema: Entry[] }).schema);
-        };
-        const single = await editor(["sensor.trains"]);
-        expect(names(single.form)).not.toContain("toggles");
-        expect(names(single.form)).not.toContain("name");
-        document.body.innerHTML = "";
-        const { form, change, configs } = await editor(["sensor.trains", "sensor.ships"]);
-        expect(names(form)).toContain("toggles");
-        expect(names(form)).toContain("name");
-        change({ toggles: true });
-        expect(configs.at(-1)).not.toHaveProperty("toggles");
-        change({ toggles: false });
-        expect(configs.at(-1)).toMatchObject({ toggles: false });
+    it("offers the toggles only with more than one feed, or to turn them back on", () => {
+        expect(partsOf({}, 1)).toEqual(["legend", "list"]);
+        expect(partsOf({}, 2)).toEqual(["toggles", "legend", "list"]);
+        expect(partsOf({ toggles: false }, 1)).toContain("toggles");
     });
 
-    it("writes a feed's section back to that feed", async () => {
-        const { form, change, configs } = await editor(["sensor.trains", { entity: "sensor.ships", max_age_minutes: 10 }]);
-        change({ feed_0: { ...(form.data.feed_0 as object), color_by: "delay" } });
+    it("writes the parts to show as options of their own, a default left out", async () => {
+        const { change, configs } = await editor(["sensor.trains", "sensor.ships"]);
+        await change("shown", ["legend", "list"]);
+        expect(configs.at(-1)).toEqual({
+            type: "custom:map-feed-card",
+            entities: ["sensor.trains", "sensor.ships"],
+            toggles: false,
+            list: true,
+        });
+        await change("shown", ["toggles", "legend"]);
+        expect(configs.at(-1)).toEqual({ type: "custom:map-feed-card", entities: ["sensor.trains", "sensor.ships"] });
+    });
+
+    it("writes a feed's options back to that feed", async () => {
+        const { change, configs, element } = await editor(["sensor.trains", { entity: "sensor.ships", max_age_minutes: 10 }]);
+        element["open"] = 0;
+        await element.updateComplete;
+        await change("color_by", "delay");
         expect(configs.at(-1)!.entities).toEqual([
             { entity: "sensor.trains", color_by: "delay" },
             { entity: "sensor.ships", max_age_minutes: 10 },
         ]);
     });
 
-    it("keeps each feed's options with it when the list is reordered, whatever the sections still say", async () => {
-        const { form, change, configs } = await editor(["sensor.trains", { entity: "sensor.ships", max_age_minutes: 10 }]);
-        const [trains, ships] = form.data.entities as unknown[];
-        change({ entities: [ships, trains] });
+    it("keeps each feed's options with it when a feed is moved", async () => {
+        const { buttons, configs } = await editor(["sensor.trains", { entity: "sensor.ships", max_age_minutes: 10 }]);
+        buttons("Move down")[0]!.click();
         expect(configs.at(-1)!.entities).toEqual([{ entity: "sensor.ships", max_age_minutes: 10 }, "sensor.trains"]);
     });
 
-    it("leaves the default scroll indicator out of the configuration, and keeps another", async () => {
-        const { form, change, configs } = await editor(["sensor.trains"]);
-        expect(form.data.scroll_indicator).toBe("both");
-        change({});
-        expect(configs.at(-1)).toEqual({ type: "custom:map-feed-card", entities: ["sensor.trains"] });
-        change({ scroll_indicator: "fade" });
-        expect(configs.at(-1)).toEqual({ type: "custom:map-feed-card", entities: ["sensor.trains"], scroll_indicator: "fade" });
+    it("leaves a feed added but not picked yet out of the configuration, and keeps its row", async () => {
+        const { configs, element } = await editor(["sensor.trains"]);
+        element["setFeeds"]([{ entity: "sensor.trains" }, { entity: "" }]);
+        await element.updateComplete;
+        expect(configs.at(-1)!.entities).toEqual(["sensor.trains"]);
+        expect(element["feeds"]()).toHaveLength(2);
+    });
+
+    it("offers the map's rows only where they set its height", async () => {
+        const offered = async (extra: Record<string, unknown>) =>
+            (await editor(["sensor.trains"], document.body, extra)).form("map_rows") !== undefined;
+        expect(await offered({})).toBe(true);
+        expect(await offered({ grid_options: { rows: 6 } })).toBe(false);
+        expect(await offered({ list: true, grid_options: { rows: 8 } })).toBe(true);
+        expect(await offered({ map_height: 420 })).toBe(false);
     });
 });

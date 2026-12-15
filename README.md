@@ -17,7 +17,7 @@ Assistant's own map, with the selected item's details beside it.
 A custom card for things that have a position and change, such as the trains on a stretch of track, the ships near a
 harbour, the aircraft overhead, the buses of a line, road works and road cameras, or the places where birds were seen this week. Each one is a marker
 on the map, coloured by its kind or by how late it is. Tap one, and its details open in a sheet over the bottom of the
-map, so the card keeps its size, or beside the map when the card is wide. They show its status, its details as a table or a list of pictures, notices,
+card, so the card keeps its size, or over the map's side when the card is wide. They show its status, its details as a table or a list of pictures, notices,
 pictures and a link to the source.
 
 The map is Home Assistant's own, the same vector map its map card draws, with the same styles and the same light and
@@ -58,26 +58,31 @@ The card needs Home Assistant 2026.9.3 or newer. Home Assistant serves the map t
 
 ## Options
 
-| Name               | Type    | Description                                                                                                                                                                                                                                                                                      | Default                                                                         |
-| ------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| `type`             | string  | `custom:map-feed-card`                                                                                                                                                                                                                                                                           | required                                                                        |
-| `entities`         | list    | Map feed sensors, drawn on the same map, as entity ids or with their options below                                                                                                                                                                                                               | required                                                                        |
-| `title`            | string  | Shown at the top of the card                                                                                                                                                                                                                                                                     |                                                                                 |
-| `map_style`        | string  | Home Assistant's map style, `default`, `colorful`, `natural`, `muted`, `gray` or `toner`                                                                                                                                                                                                         | `default`                                                                       |
-| `map_height`       | number  | The map's height in pixels. When the card is wide, the details beside it are as tall. A card held to a height can give the map more or less, and automatic rows in a sections view up to a row more                                                                                              | `300`                                                                           |
-| `legend`           | boolean | Show what the colours mean, over the map                                                                                                                                                                                                                                                         | `true`                                                                          |
-| `toggles`          | boolean | Show a button for each feed over the map, which hides the feed from the map, the list and the legend with a tap, and shows it again. Only with more than one feed. A hidden feed is shown again when the page is reloaded                                                                        | `true`                                                                          |
-| `list`             | boolean | Show the items as a list beside or below the map, the selected one opened in place                                                                                                                                                                                                               | `false`                                                                         |
-| `list_height`      | number  | The list's height in pixels below the map, when the card isn't held to a height. Beside the map, the list is as tall as the map                                                                                                                                                                  | `450`                                                                           |
-| `sort`             | string  | The order the list starts in, one of the orders the feeds offer. With more than one, it can be changed on the card                                                                                                                                                                               |                                                                                 |
-| `latitude`         | number  | With `longitude` and `zoom`, the view the map opens in when no feed frames it. All three are needed. The editor's button fills them in from where its preview's map is                                                                                                                           | Home Assistant's home                                                           |
-| `longitude`        | number  | See `latitude`                                                                                                                                                                                                                                                                                   |                                                                                 |
-| `zoom`             | number  | See `latitude`. 0 is the whole world, 18 a street                                                                                                                                                                                                                                                | 9                                                                               |
-| `height_mode`      | string  | How tall the card is. `auto` fits its content, `fixed` keeps it at `height`, `max` lets it grow up to `max_height`. A height in grid rows, set in the layout tab of a sections view, is used instead                                                                                             | `fixed` when `height` is set, `max` when only `max_height` is, otherwise `auto` |
-| `height`           | number  | The card's height in pixels, for `fixed`                                                                                                                                                                                                                                                         |                                                                                 |
-| `max_height`       | number  | The card's greatest height in pixels, for `max`                                                                                                                                                                                                                                                  |                                                                                 |
-| `row_step`         | string  | How the card rounds its height on automatic rows in a sections view, with `height_mode` `auto` or `max`. The map takes the room added. `full` rounds up to whole rows, `half` to half rows, which saves space but may leave the cards under it half a row off the rows of the sections beside it | `full`                                                                          |
-| `scroll_indicator` | string  | How the list shows that there are more items when it scrolls in a card held to a height. `both` fades the edges where the list runs on and shows a scrollbar, `fade` only fades the edges, `scrollbar` only shows the scrollbar                                                                  | `both`                                                                          |
+| Name        | Type    | Description                                                                                                                                                                                                               | Default               |
+| ----------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| `type`      | string  | `custom:map-feed-card`                                                                                                                                                                                                    | required              |
+| `entities`  | list    | Map feed sensors, drawn on the same map, as entity ids or with their options below                                                                                                                                        | required              |
+| `title`     | string  | Shown in the card's header. With neither a title nor an icon the card has no header                                                                                                                                       |                       |
+| `icon`      | string  | An icon before the title, such as `mdi:train`                                                                                                                                                                             |                       |
+| `map_style` | string  | Home Assistant's map style, `default`, `colorful`, `natural`, `muted`, `gray` or `toner`                                                                                                                                  | `default`             |
+| `map_rows`  | number  | The map's height in rows of a sections view, from 3 to 12. The header takes one row more ([Sizes](#sizes))                                                                                                                | `5`                   |
+| `legend`    | boolean | Show what the colours mean, over the map                                                                                                                                                                                  | `true`                |
+| `toggles`   | boolean | Show a button for each feed over the map, which hides the feed from the map, the list and the legend with a tap, and shows it again. Only with more than one feed. A hidden feed is shown again when the page is reloaded | `true`                |
+| `list`      | boolean | Show the items as a list beside or below the map, the selected one opened in place                                                                                                                                        | `false`               |
+| `list_rows` | number  | The greatest height of a list below the map, in rows of a sections view, 1 or more, while the card's height follows its content. A longer list scrolls. Beside the map, the list is as tall as the map                    | `7`                   |
+| `sort`      | string  | The order the list starts in, one of the orders the feeds offer. With more than one, it can be changed on the card                                                                                                        |                       |
+| `latitude`  | number  | With `longitude` and `zoom`, the view the map opens in when no feed frames it. All three are needed. The editor's button fills them in from where its preview's map is                                                    | Home Assistant's home |
+| `longitude` | number  | See `latitude`                                                                                                                                                                                                            |                       |
+| `zoom`      | number  | See `latitude`. 0 is the whole world, 18 a street                                                                                                                                                                         | 9                     |
+
+These are set in YAML only:
+
+| Name             | Type    | Description                                                                                                                                                                        | Default |
+| ---------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `map_height`     | number  | The map's height in pixels, 100 or more, for a dashboard fitted by the pixel. Used instead of `map_rows`                                                                           |         |
+| `rows`           | number  | Holds the card to this many rows of a sections view where there is no layout tab to do it, such as a masonry or panel view or a stack. Rows set in the layout tab are used instead |         |
+| `height`         | number  | Holds the card to this many pixels instead. `rows` is used instead when both are set                                                                                               |         |
+| `hide_scrollbar` | boolean | Hides the list's scrollbar. The list still fades at the edge where it runs on                                                                                                      | `false` |
 
 Each feed in `entities` can have options of its own:
 
@@ -97,12 +102,14 @@ Each feed in `entities` can have options of its own:
 | `frame`             | string  | Frame the map to the feed's `area` or `items` (its area while empty) when the card opens. `off` for a feed far wider than the others                                                             | `area`   |
 | `in_list`           | boolean | With `list`, show the feed's items in it. When off, they are only on the map, and a tapped one shows its details over the map                                                                    | `true`   |
 
-Every option is in the card's visual editor, which offers each feed only the options that make sense for its [type](docs/map-feed-format.md#feed-type), such as no delays for bird sightings,
-except `height_mode`, `height` and `max_height`, which are set in YAML. In a sections view the layout tab sets the
-card's height. They are for where there is no layout tab, such as a masonry or panel view, or a stack or other card the
-card is inside, even in a sections view.
+All the others are in the card's visual editor, which offers each feed only the options that make sense for its
+[type](docs/map-feed-format.md#feed-type), such as no delays for bird sightings.
 
 ## What it shows
+
+**The header** has the title, how many items there are and, with a list, a button for the list's order. The title gets
+the room first, and the number is left out when it would cut the title short. A card with neither a title nor an icon
+has no header, and the button for the order is then over the map.
 
 **The map** shows each item where it is. Something with a known heading has an arrow pointing where it is going, and
 an item with a short label, such as a train's number, shows it in the marker. Road works, road cameras and birds have
@@ -130,10 +137,11 @@ so the wheel and a one-finger swipe over the map scroll the page. A hint over th
 <img src="https://raw.githubusercontent.com/jesmak/map-feed-card/main/docs/images/road-traffic-dark.png#gh-dark-mode-only" width="830" alt="Road works, an announcement and a snow plough on a map, with the road works' stretch drawn as a line and a legend of their kinds">
 </p>
 
-**The details** of the item tapped open in a sheet over the bottom of the map, or in the panel beside it when the card
-is wide. The sheet is as tall as they are, leaving at least 96 pixels of the map clear above it, or half of a smaller
-map, and scrolls when they run past that. The map keeps the item in view above the sheet, following it as it moves,
-until the map is moved by hand. Tapping the item again shows it again. Its × closes it, as does tapping the map. The
+**The details** of the item tapped open in a sheet from the bottom of the card, or in a panel over the map's side when
+the card is at least 640 pixels wide. The sheet is as tall as they are, leaving at least 96 pixels of the map clear above it, or half of a small
+card, and scrolls when they run past that. The map keeps the item in view clear of them, following it as it moves,
+until the map is moved by hand. Tapping the item again shows it again. The × closes them, as do Escape and tapping the
+map. The
 title is the item's name, or a train's route when its marker already shows its number. Under it, something that moves
 has a status line with its delay, its speed and how old its position is, coloured by the delay. Then come the item's
 details, drawn by their shape. Rows with a picture, such as the species seen at a place, are a list with the pictures,
@@ -142,12 +150,15 @@ below them. Tapping a picture shows it large, or opens its page when the feed li
 ask.
 
 **The list**, with `list: true`, shows every item as a row: a title, a line under it and a value, such as a delay or
-a distance. A feed can say what the list can be sorted by, such as delay and number for trains, and the order is chosen on the card when there is more than one. When the list's header has no room for its title and the order's name side by side, the order is a round button with only an icon. Tapping a row unfolds its details beneath it and brings its marker into view, and tapping it again folds them away. Tapping a marker opens its row. Above the list is the number of items, with the sensor's name when the card shows one feed. A feed with `in_list: false` stays out of the list, and its items show their details over the map when tapped.
+a distance. It is below the map, or beside it when the card is at least 640 pixels wide. A feed can say what the list
+can be sorted by, such as delay and number for trains, and the order is chosen on the card when there is more than one.
+Tapping a row unfolds its details beneath it and brings its marker into view, and tapping it again folds them away.
+Tapping a marker opens its row. A feed with `in_list: false` stays out of the list and its number of items, and its
+items show their details over the card when tapped.
 
-A list below the map that is shorter than 400 pixels, as in a card held to a few rows, has no room for details to
-unfold in it. There, tapping a row or a marker only selects the item and brings it into view, and a button on the
-selected row opens its details over the whole card, closed with × or Escape. Beside the map the list is as tall as the
-card, and details always unfold in it.
+A list below the map that is shorter than 400 pixels, as in a card held to a few rows or with `list_rows` under 7, has
+no room for details to unfold in it. There, they open in the sheet, over the list and a part of the map. Beside the map,
+details always unfold in the list.
 
 <p>
 <img src="https://raw.githubusercontent.com/jesmak/map-feed-card/main/docs/images/list-wide-light.png#gh-light-mode-only" width="830" alt="Bird sightings with the list beside the map, the nearest place opened to its species">
@@ -158,20 +169,44 @@ card, and details always unfold in it.
 colours when it explains them, and otherwise the kinds on the map when there is more than one. With `color_by: delay`, only trains, public transport and anything the feed gives a delay or
 marks cancelled are coloured by their delay. Everything else, such as birds or road works, keeps its own colour.
 
-When the card is at least 640 pixels wide, the details or the list sit beside the map instead of over or below it.
+## Sizes
 
-Held to a height, by `height_mode` or by rows in a sections view, the card keeps its title, and without the list the
-map takes what is left, never less than 200 pixels. With the list below the map, the map starts from `map_height` and
-the list takes what is left, keeping its header and scrolling the rows below it. Growing up to `max_height`, the list
-is as tall as without a height mode, up to `list_height`, until the card reaches that height. When there isn't room for both, the
-list gives way first, down to its header and room for a few rows, and then the map, down to 200 pixels. When the card
-is wide, the map and what is beside it fill the height together. The title and the list's header keep to one line, cut short with an ellipsis
-when they are longer, so this holds at any width. A lower height is raised to what the card keeps, which is also the
-least a sections view gives the card.
+The card needs 6 of a section's 12 columns and takes the full width by default.
 
-On automatic rows in a sections view, a card not held to a height ends on a whole row, so the cards under it stay on the
-rows. The map grows by what that takes, less than a row, beside the list too. With `max_height`, the card grows the same
-way, up to that height rounded down to its rows, so it stays on the rows when it reaches it too.
+Its height follows its content unless it is held to one. The map is `map_rows` rows tall, and the header takes one row
+more. A list below the map grows with its items up to `list_rows` rows and then scrolls. In a sections view the card
+ends on a whole row, so the cards under it stay on the rows. A list that scrolls takes what that leaves over, and
+otherwise the map does.
+
+The card is held to a height by rows set in the layout tab of a sections view, or by `rows` or `height` where there is
+no layout tab. Without a list the map takes what the header leaves. With a list below it, the map keeps its own height
+and the list takes the rest. When there isn't room for both, the list gives way first, down to 120 pixels, and then the
+map, down to 180. The least the card can be held to depends on its parts:
+
+| The card has                 | Least rows | Least `height` |
+| ---------------------------- | ---------- | -------------- |
+| The map                      | 3          | 184            |
+| A header and the map         | 4          | 248            |
+| The map and a list           | 5          | 312            |
+| A header, the map and a list | 6          | 376            |
+
+## Upgrading from 1.x
+
+A card with `height_mode`, `max_height`, `row_step`, `scroll_indicator` or `list_height` shows an error that names them
+until they are removed.
+
+- **`list_height`** becomes `list_rows`, the list's greatest height in rows of 64 pixels. The default is 7 rows, about
+  the 450 pixels it was.
+- **`height_mode: max` with `max_height`** has nothing in its place. `map_rows` and `list_rows` limit the card's height
+  instead.
+- **`height_mode: fixed` with `height`** keeps its `height` once `height_mode` is removed, from [the least the card
+  takes](#sizes) up.
+- **`row_step`** has nothing in its place. The card ends on whole rows.
+- **`scroll_indicator: fade`** becomes `hide_scrollbar: true`. The other two values have nothing in their place, as the
+  list always fades its edge and shows its scrollbar.
+
+`map_height` still works, and `map_rows` sets the same in whole rows. The title is now always at the top of the card,
+and a wide card without a list gives the map its whole width until an item is tapped.
 
 ## Examples
 
@@ -190,7 +225,7 @@ Ships and road works on one map, with the ships' area outlined:
 ```yaml
 type: custom:map-feed-card
 title: Harbour
-map_height: 400
+map_rows: 6
 entities:
   - entity: sensor.ships_near_the_harbour
     show_area: true
@@ -252,10 +287,10 @@ card stays one file.
 | `src/map-theme.ts`        | Home Assistant's map colours and themes                |
 | `src/list.ts`             | The list's rows and orders                             |
 | `src/details.ts`          | An item's details, in the sheet, the panel or the list |
-| `src/height.ts`           | The card's height mode and its grid rows               |
-| `src/rows.ts`             | Rounding the height on automatic rows to whole or half |
+| `src/list-size.ts`        | The card's and its list's heights, and their options   |
+| `src/look.ts`             | The header, the pills and the scrollbar                |
+| `src/editor-parts.ts`     | The editor's list of feeds and its shared fields       |
 | `src/hass.ts`             | The parts of Home Assistant's objects the card uses    |
-| `src/fade.ts`             | The fade at a scrolling part's edges                   |
 | `src/style.ts`            | Colours and markers                                    |
 | `src/localize/languages/` | The card's texts, one JSON file per language           |
 | `docs/map-feed-format.md` | The format the card reads                              |

@@ -6,6 +6,7 @@ describe("parseOptions", () => {
     it("fills in the defaults for a feed given as a plain entity id", () => {
         expect(parseOptions({ entities: ["sensor.trains"] })).toEqual({
             title: "",
+            icon: "",
             feeds: [
                 {
                     entity: "sensor.trains",
@@ -23,11 +24,11 @@ describe("parseOptions", () => {
                 },
             ],
             mapStyle: "default",
-            mapHeight: 300,
+            mapRows: 5,
+            mapHeight: null,
             legend: true,
             toggles: false,
             list: false,
-            listHeight: 450,
             sort: null,
             start: null,
         });
@@ -77,12 +78,10 @@ describe("parseOptions", () => {
     });
 
     it("reads the list's options", () => {
-        expect(parseOptions({ entities: ["sensor.birds"], list: true, list_height: 600, sort: " distance " })).toMatchObject({
+        expect(parseOptions({ entities: ["sensor.birds"], list: true, sort: " distance " })).toMatchObject({
             list: true,
-            listHeight: 600,
             sort: "distance",
         });
-        expect(() => parseOptions({ entities: ["sensor.birds"], list_height: 50 })).toThrow(/list_height/);
         const { feeds } = parseOptions({ entities: ["sensor.notams", { entity: "sensor.standing", in_list: false }] });
         expect(feeds.map((feed) => feed.inList)).toEqual([true, false]);
     });
@@ -93,6 +92,7 @@ describe("parseOptions", () => {
         expect(() => parseOptions({ entities: ["Trains"] })).toThrow(/isn't an entity id/);
         expect(() => parseOptions({ entities: ["sensor.x"], map_style: "satellite" })).toThrow(/map_style/);
         expect(() => parseOptions({ entities: ["sensor.x"], map_height: 20 })).toThrow(/map_height/);
+        expect(() => parseOptions({ entities: ["sensor.x"], map_rows: 2 })).toThrow(/map_rows/);
         expect(() => parseOptions({ entities: [{ entity: "sensor.x", color_by: "speed" }] })).toThrow(/color_by/);
         expect(() => parseOptions({ entities: [{ entity: "sensor.x", late_minutes: 10, very_late_minutes: 5 }] })).toThrow(/late_minutes/);
         expect(() => parseOptions({ entities: [{ entity: "sensor.x", max_age_minutes: 0 }] })).toThrow(/max_age_minutes/);

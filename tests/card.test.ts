@@ -11,6 +11,7 @@ const drawn = vi.hoisted(() => ({
     byItems: false,
     moved: false,
     reveals: [] as Array<[unknown, number]>,
+    besides: [] as number[],
     shapeReveals: [] as Array<[unknown, number]>,
     /** Fits and reveals in the order the card asked for them. */
     order: [] as string[],
@@ -31,7 +32,8 @@ vi.mock("../src/map", () => ({
             drawn.bounds = bounds;
             drawn.byItems = byItems;
         }
-        reveal(position: unknown, covered: number) {
+        reveal(position: unknown, covered: number, beside: number) {
+            drawn.besides.push(beside);
             drawn.order.push("reveal");
             drawn.reveals.push([position, covered]);
         }
@@ -47,7 +49,7 @@ vi.mock("../src/map", () => ({
 }));
 vi.mock("../src/map-tiles", () => ({ ensureToken: async () => {} }));
 
-const { MapFeedCard, splitRows } = await import("../src/map-feed-card");
+const { MapFeedCard } = await import("../src/map-feed-card");
 
 function hass(states: Record<string, ReturnType<typeof feedState>>): HomeAssistant {
     return {
@@ -73,7 +75,10 @@ async function mount(config: Record<string, unknown>, states: Record<string, Ret
 }
 
 function shadowText(card: HTMLElement): string {
-    return card.shadowRoot!.textContent!.replace(/\s+/g, " ");
+    // A drawn arrow reads as the character it stands for.
+    const root = card.shadowRoot!.querySelector("ha-card")!.cloneNode(true) as HTMLElement;
+    root.querySelectorAll("svg.to").forEach((arrow) => arrow.replaceWith("→"));
+    return root.textContent!.replace(/\s+/g, " ");
 }
 
 afterEach(() => {
@@ -97,13 +102,13 @@ describe("map-feed-card", () => {
         const stub = MapFeedCard.getStubConfig(hass({}));
         expect(stub).toEqual({ entities: [] });
         const card = await mount(stub, {});
-        expect(card.shadowRoot!.querySelector(".map-note .hint")?.textContent?.trim()).toBe(
+        expect(card.shadowRoot!.querySelector(".map-bottom .hint")?.textContent?.trim()).toBe(
             "No map feeds yet. Add one in the card's settings.",
         );
     });
 
     it.each<[string, Record<string, unknown>, boolean, string]>([
-        ["wide without the list", {}, true, ".panel .hint"],
+        ["wide without the list", {}, true, ".map-bottom .hint"],
         ["narrow with the list", { list: true }, false, ".list .hint"],
         ["wide with the list", { list: true }, true, ".list .hint"],
     ])("shows the hint with no map feed %s too", async (_name, extra, wide, selector) => {
@@ -113,7 +118,7 @@ describe("map-feed-card", () => {
         expect(card.shadowRoot!.querySelector(selector)?.textContent?.trim()).toBe("No map feeds yet. Add one in the card's settings.");
     });
 
-    it("draws the feed's points, fits the map to them once, and asks for a tap", async () => {
+    it("draws the feed's points, fits the map to them once, and explains its colours", async () => {
         const card = await mount(
             { entities: [{ entity: "sensor.trains", color_by: "delay" }] },
             { "sensor.trains": feedState("sensor.trains", [trainFeature()]) },
@@ -125,7 +130,6 @@ describe("map-feed-card", () => {
             color: "#c62828",
         });
         expect(drawn.fits).toBe(1);
-        expect(shadowText(card)).toContain("Select an item on the map");
         // The delay legend is the card's own, with the feed's thresholds.
         const legend = [...card.shadowRoot!.querySelectorAll(".legend span")].map((entry) => entry.textContent);
         expect(legend).toEqual(["on time", "3+ min", "10+ min"]);
@@ -331,7 +335,7 @@ describe("map-feed-card", () => {
 
     it("counts one item in the singular", async () => {
         const card = await mount(
-            { list: true, entities: ["sensor.aircraft"] },
+            { title: "Aircraft", entities: ["sensor.aircraft"] },
             {
                 "sensor.aircraft": feedState("sensor.aircraft", [aircraftFeature()], {
                     list: { count: "ilma-alusta", count_one: "ilma-alus" },
@@ -339,21 +343,6 @@ describe("map-feed-card", () => {
             },
         );
         expect(card.shadowRoot!.querySelector(".count")!.textContent).toBe("1 ilma-alus");
-    });
-
-    it("names a single feed as Home Assistant composes its sensor's name, or by its friendly name before 2025.10", async () => {
-        const states = {
-            "sensor.aircraft": feedState("sensor.aircraft", [aircraftFeature()], {
-                friendly_name: "Old name",
-                list: { count: "ilma-alusta", count_one: "ilma-alus" },
-            }),
-        };
-        const card = await mount({ list: true, entities: ["sensor.aircraft"] }, states);
-        const count = () => card.shadowRoot!.querySelector(".count")!.textContent;
-        expect(count()).toBe("Old name · 1 ilma-alus");
-        card.hass = { ...hass(states), formatEntityName: () => "Aircraft nearby" };
-        await card.updateComplete;
-        expect(count()).toBe("Aircraft nearby · 1 ilma-alus");
     });
 
     it("frames a feed of lines by its lines, and offers only those that have something to show", async () => {
@@ -388,7 +377,7 @@ describe("map-feed-card", () => {
         const restricted = { color: "#d4603f", label: "Restricted area" };
         const card = await mount(
             // A feed that can't be drawn, so the list has a problem to show.
-            { list: true, entities: ["sensor.notams", { entity: "sensor.standing", in_list: false }, "sensor.gone"] },
+            { title: "Airspace", list: true, entities: ["sensor.notams", { entity: "sensor.standing", in_list: false }, "sensor.gone"] },
             {
                 "sensor.notams": feedState("sensor.notams", [area("area:EFR1", "Exercise", false)], {
                     legend: [restricted],
@@ -543,7 +532,7 @@ describe("map-feed-card", () => {
             const card = await mount({ entities: ["sensor.trains", "sensor.gone"] }, states());
             expect(shadowText(card)).toContain("sensor.gone");
             await tap(card, 1);
-            expect(card.shadowRoot!.querySelector(".map-note")!.textContent).not.toContain("sensor.gone");
+            expect(card.shadowRoot!.querySelector(".map-bottom")?.textContent ?? "").not.toContain("sensor.gone");
         });
     });
 
@@ -778,79 +767,159 @@ describe("the details", () => {
     const parts = (card: Card) => {
         const root = card.shadowRoot!;
         return {
-            note: !!root.querySelector(".map-wrap > .map-note"),
-            sheet: !!root.querySelector(".map-wrap > .sheet"),
-            panel: !!root.querySelector(".body > .panel"),
+            sheet: !!root.querySelector("ha-card > .sheet"),
+            side: !!root.querySelector(".map-wrap > .side"),
+            row: !!root.querySelector(".item.open .unfold-body"),
         };
     };
 
-    // Narrow and without the list, the details go over the map so the card keeps its size; wide, beside it; with the
-    // list, in it.
+    it("keeps the open row open until the next one's lookup has answered, or has taken too long", async () => {
+        const two = { "sensor.trains": feedState("sensor.trains", [trainFeature(), shipFeature()]) };
+        const card = await mount({ entities: ["sensor.trains"], list: true }, two);
+        const [train, ship] = [...card["view"]!.items.keys()].sort((a) => (a.includes("train:") ? -1 : 1)) as [string, string];
+        const open = () => card.shadowRoot!.querySelector<HTMLElement>(".item.open")?.dataset.key;
+        card.hass = { ...card.hass!, callService: vi.fn(() => new Promise(() => {})) };
+        card["select"](ship);
+        await card.updateComplete;
+        expect(open()).toBe(ship);
+        card["select"](train);
+        await card.updateComplete;
+        expect(open()).toBe(ship);
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        await card.updateComplete;
+        expect(open()).toBe(train);
+    });
+
+    it("comes back with the tapped row open and the one before it closed, when it left the page halfway", async () => {
+        const two = { "sensor.trains": feedState("sensor.trains", [trainFeature(), shipFeature()]) };
+        const card = await mount({ entities: ["sensor.trains"], list: true }, two);
+        const [train, ship] = [...card["view"]!.items.keys()].sort((a) => (a.includes("train:") ? -1 : 1)) as [string, string];
+        const item = (key: string) => card.shadowRoot!.querySelector<HTMLElement>(`.item[data-key="${key}"]`)!;
+        card.hass = { ...card.hass!, callService: vi.fn(() => new Promise(() => {})) };
+        card["select"](ship);
+        await card.updateComplete;
+        card["select"](train);
+        await card.updateComplete;
+        expect(item(train).classList.contains("open")).toBe(false);
+        card.remove();
+        document.body.append(card);
+        await card.updateComplete;
+        expect(item(train).classList.contains("open")).toBe(true);
+        // Left while the first row folds away, it doesn't keep that row's details.
+        card.remove();
+        document.body.append(card);
+        await card.updateComplete;
+        expect(item(ship).querySelector(".unfold-body")).toBeNull();
+    });
+
+    it("keeps the closing row's details until its fold has ended, however late that is", async () => {
+        const two = { "sensor.trains": feedState("sensor.trains", [shipFeature(), { ...shipFeature(), id: "ship:2" }]) };
+        const card = await mount({ entities: ["sensor.trains"], list: true }, two);
+        const [one, other] = [...card["view"]!.items.keys()] as [string, string];
+        const item = (key: string) => card.shadowRoot!.querySelector<HTMLElement>(`.item[data-key="${key}"]`)!;
+        let moving = true;
+        card["select"](one);
+        await card.updateComplete;
+        item(one).querySelector(".unfold")!.getAnimations = () => (moving ? [{} as Animation] : []);
+        card["select"](other);
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        expect(item(one).querySelector(".unfold-body")).not.toBeNull();
+        moving = false;
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        expect(item(one).querySelector(".unfold-body")).toBeNull();
+    });
+
+    it("closes the open row when it is tapped again", async () => {
+        const card = await mount(
+            { entities: ["sensor.trains"], list: true },
+            { "sensor.trains": feedState("sensor.trains", [shipFeature()]) },
+        );
+        const row = () => card.shadowRoot!.querySelector<HTMLElement>(".row")!;
+        row().click();
+        await card.updateComplete;
+        expect(row().getAttribute("aria-expanded")).toBe("true");
+        row().click();
+        await card.updateComplete;
+        expect(row().getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it("calls a detail action that failed again only when its item is selected again", async () => {
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        const card = await mount({ entities: ["sensor.trains"], list: true }, trains);
+        // It fails a moment later, as a loop of calls that fail at once would never let the test go on.
+        const call = vi.fn(() => new Promise((_, reject) => setTimeout(() => reject(new Error("down")), 5)));
+        card.hass = { ...card.hass!, callService: call };
+        card["select"](first(card));
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        expect(call).toHaveBeenCalledTimes(1);
+        card["select"](null);
+        card["select"](first(card));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(call).toHaveBeenCalledTimes(2);
+    });
+
+    // Over the card's bottom when narrow and over the map's side when wide, or in the list when there is one.
     it.each<[string, Record<string, unknown>, boolean, boolean, ReturnType<typeof parts>]>([
-        ["narrow without the list, nothing selected", {}, false, false, { note: true, sheet: false, panel: false }],
-        ["narrow without the list, an item selected", {}, false, true, { note: false, sheet: true, panel: false }],
-        ["wide without the list, nothing selected", {}, true, false, { note: false, sheet: false, panel: true }],
-        ["wide without the list, an item selected", {}, true, true, { note: false, sheet: false, panel: true }],
-        ["narrow with the list, nothing selected", { list: true }, false, false, { note: false, sheet: false, panel: false }],
-        ["narrow with the list, an item selected", { list: true }, false, true, { note: false, sheet: false, panel: false }],
-        ["wide with the list, nothing selected", { list: true }, true, false, { note: false, sheet: false, panel: false }],
-        ["wide with the list, an item selected", { list: true }, true, true, { note: false, sheet: false, panel: false }],
+        ["narrow, nothing selected", {}, false, false, { sheet: false, side: false, row: false }],
+        ["narrow, an item selected", {}, false, true, { sheet: true, side: false, row: false }],
+        ["wide, nothing selected", {}, true, false, { sheet: false, side: false, row: false }],
+        ["wide, an item selected", {}, true, true, { sheet: false, side: true, row: false }],
+        ["narrow with a list", { list: true }, false, true, { sheet: false, side: false, row: true }],
+        ["wide with a list", { list: true }, true, true, { sheet: false, side: false, row: true }],
+        ["narrow with a list too short for them", { list: true, list_rows: 6 }, false, true, { sheet: true, side: false, row: false }],
+        ["wide with a list short when narrow", { list: true, list_rows: 2 }, true, true, { sheet: false, side: false, row: true }],
     ])("puts the details where they belong for %s", async (_name, extra, wide, selected, expected) => {
         const card = await mount({ entities: ["sensor.trains"], ...extra }, trains);
         card["wide"] = wide;
+        await card.updateComplete;
+        vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+        card["measureList"]();
         if (selected) card["select"](first(card));
+        await card.updateComplete;
+        // The row unfolds once its detail action has answered.
+        await new Promise((resolve) => setTimeout(resolve));
         await card.updateComplete;
         expect(parts(card)).toEqual(expected);
     });
 
-    // The note over the map says what to do when there is something to tap, what is wrong with a feed it can't draw,
-    // and that there is nothing to show when there is neither.
+    // Over the map, what is wrong with a feed it can't draw, and that there is nothing to show when there is neither.
     it.each<[string, string[], Record<string, ReturnType<typeof feedState>>, string[]]>([
-        ["items to tap", ["sensor.trains"], trains, ["Select an item on the map to see more about it."]],
+        ["items to tap", ["sensor.trains"], trains, []],
         ["no items", ["sensor.trains"], { "sensor.trains": feedState("sensor.trains", []) }, ["Nothing to show right now."]],
         ["a feed it can't draw", ["sensor.missing"], {}, ["Entity not found: sensor.missing"]],
-        [
-            "a feed it can't draw beside items to tap",
-            ["sensor.trains", "sensor.missing"],
-            trains,
-            ["Entity not found: sensor.missing", "Select an item on the map to see more about it."],
-        ],
+        ["a feed it can't draw beside items", ["sensor.trains", "sensor.missing"], trains, ["Entity not found: sensor.missing"]],
     ])("says on the map what there is with %s", async (_name, entities, states, texts) => {
         const card = await mount({ entities }, states);
-        const note = card.shadowRoot!.querySelector(".map-note")!;
-        expect([...note.children].map((child) => child.textContent!.replace(/\s+/g, " ").trim())).toEqual(texts);
+        const notes = card.shadowRoot!.querySelectorAll(".map-bottom .note");
+        expect([...notes].map((note) => note.textContent!.replace(/\s+/g, " ").trim())).toEqual(texts);
     });
 
-    it("shows the selected item's details in the panel beside a wide map, not the hint", async () => {
+    it.each<[string, (card: Card) => void]>([
+        ["its button", (card) => card.shadowRoot!.querySelector<HTMLButtonElement>(".sheet .close")!.click()],
+        [
+            // The focus stays on what was tapped, under the sheet.
+            "Escape from anywhere in the card",
+            (card) =>
+                card
+                    .shadowRoot!.querySelector(".controls button")!
+                    .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true })),
+        ],
+        [
+            "its item leaving the feed",
+            (card) => {
+                const states = { "sensor.trains": feedState("sensor.trains", [{ ...trainFeature(), id: "train:9" }]) };
+                card.hass = { ...card.hass!, states };
+            },
+        ],
+    ])("closes the sheet with %s", async (_name, close) => {
         const card = await mount({ entities: ["sensor.trains"] }, trains);
-        card["wide"] = true;
         card["select"](first(card));
         await card.updateComplete;
-        const panel = card.shadowRoot!.querySelector(".panel")!;
-        expect(panel.querySelector(".head")).not.toBeNull();
-        expect(panel.textContent).not.toContain("Select an item on the map");
-    });
-
-    it("closes the sheet with its button, and asks for a tap again", async () => {
-        const card = await mount({ entities: ["sensor.trains"] }, trains);
-        card["select"](first(card));
+        expect(parts(card).sheet).toBe(true);
+        close(card);
         await card.updateComplete;
-        const close = card.shadowRoot!.querySelector<HTMLButtonElement>(".sheet .sheet-close")!;
-        expect(close.getAttribute("aria-label")).toBe("Close details");
-        close.click();
-        await card.updateComplete;
-        expect(parts(card)).toEqual({ note: true, sheet: false, panel: false });
-        expect(card.shadowRoot!.querySelector(".map-note")!.textContent).toContain("Select an item on the map");
+        expect(parts(card).sheet).toBe(false);
         expect(drawn.updates.at(-1)?.selected).toBeNull();
-    });
-
-    it("asks for a tap again when the selected item leaves its feed", async () => {
-        const card = await mount({ entities: ["sensor.trains"] }, trains);
-        card["select"](first(card));
-        await card.updateComplete;
-        card.hass = { ...card.hass!, states: { "sensor.trains": feedState("sensor.trains", [{ ...trainFeature(), id: "train:9" }]) } };
-        await card.updateComplete;
-        expect(parts(card)).toEqual({ note: true, sheet: false, panel: false });
     });
 
     it("starts another item's details from their top, and shows that item clear of the sheet", async () => {
@@ -868,7 +937,7 @@ describe("the details", () => {
 
     it.each<[string, boolean, string]>([
         ["the sheet", false, ".sheet"],
-        ["the panel beside a wide map", true, ".panel"],
+        ["the panel over a wide map", true, ".side"],
     ])("scrolls %s to a picture opened at the top of the details", async (_name, wide, part) => {
         const card = await mount({ entities: ["sensor.cameras"] }, { "sensor.cameras": feedState("sensor.cameras", [cameraFeature()]) });
         card["wide"] = wide;
@@ -882,7 +951,7 @@ describe("the details", () => {
         expect(scrollTo).toHaveBeenCalledWith({ top: 0 });
     });
 
-    it("opens a picture in a list row where it is, with no sheet or panel to scroll", async () => {
+    it("opens a picture in a list row where it is, with nothing over the card to scroll", async () => {
         const card = await mount(
             { entities: ["sensor.cameras"], list: true },
             { "sensor.cameras": feedState("sensor.cameras", [cameraFeature()]) },
@@ -900,7 +969,14 @@ describe("the details", () => {
     it.each<[string, Array<string | Record<string, unknown>>, Record<string, ReturnType<typeof feedState>>, boolean, string[], boolean?]>([
         ["the map is framed to its feeds", ["sensor.trains"], trains, true, ["fit", "reveal"]],
         ["the map is framed to its feeds, with the details in the sheet", ["sensor.trains"], trains, false, ["fit", "reveal"]],
-        ["the map is framed to its feeds, with the details beside a wide map", ["sensor.trains"], trains, false, ["fit", "reveal"], true],
+        [
+            "the map is framed to its feeds, with the details over a wide map's side",
+            ["sensor.trains"],
+            trains,
+            false,
+            ["fit", "reveal"],
+            true,
+        ],
         ["nothing frames the map", [{ entity: "sensor.trains", frame: false }], trains, true, ["reveal"]],
         ["nothing frames the map, with the details in the sheet", [{ entity: "sensor.trains", frame: false }], trains, false, ["reveal"]],
         [
@@ -929,7 +1005,7 @@ describe("the details", () => {
         await new Promise((resolve) => setTimeout(resolve));
         await card.updateComplete;
         expect(drawn.order).toEqual(order);
-        // In the sheet, the item is shown clear of it; in the list or the panel, anywhere on the map.
+        // In the sheet, the item is shown above it; in the list or the panel, anywhere between the map's top and bottom.
         expect(drawn.reveals.map(([, covered]) => covered)).toEqual([list || wide ? 0 : 140]);
     });
 
@@ -974,6 +1050,7 @@ describe("the details", () => {
         beforeEach(() => {
             observed = new Map();
             sheetHeight = 120;
+            vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(320);
             vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => sheetHeight);
             // A resize observer reports a target's size once it is laid out after being observed, and again on every change.
             vi.stubGlobal(
@@ -1031,11 +1108,11 @@ describe("the details", () => {
             expect(drawn.reveals.length).toBe(before + 1);
         });
 
-        it("shows the item clear of the sheet when the card narrows and the details move from beside the map into it", async () => {
+        it("shows the item clear of the sheet when the card narrows and the details move from the map's side into it", async () => {
             const card = await selected();
             await resize(card, card, 700);
             await card.updateComplete;
-            expect([card.shadowRoot!.querySelector(".panel") !== null, covered().at(-1)]).toEqual([true, 0]);
+            expect([card.shadowRoot!.querySelector(".side") !== null, covered().at(-1), drawn.besides.at(-1)]).toEqual([true, 0, 320]);
             await resize(card, card, 480);
             await card.updateComplete;
             expect([card.shadowRoot!.querySelector(".sheet") !== null, covered().at(-1)]).toEqual([true, 120]);
@@ -1070,13 +1147,82 @@ describe("the details", () => {
             const card = await mount({ entities: ["sensor.trains"], list: true }, trains);
             card["select"](first(card));
             await card.updateComplete;
-            // The first tap's details finish loading, and fit their row, before the second tap.
+            // The first tap's details finish loading, and follow their row, before the second tap.
             await new Promise((resolve) => setTimeout(resolve));
             await card.updateComplete;
-            const fitRow = vi.spyOn(card as unknown as { fitRow(): void }, "fitRow");
+            const followRow = vi.spyOn(card as unknown as { followRow(): void }, "followRow");
             card["select"](first(card));
             await card.updateComplete;
-            expect(fitRow).toHaveBeenCalledTimes(1);
+            expect(followRow).toHaveBeenCalledTimes(1);
+        });
+
+        // The list is 100 to 400 px down the page. Each step is the row's place in it and its height as drawn then.
+        it.each<[string, Array<[number, number]>, number[]]>([
+            [
+                "stays where it was tapped while a row above it folds away",
+                [
+                    [250, 50],
+                    [180, 80],
+                    [130, 110],
+                ],
+                [250, 250, 250],
+            ],
+            [
+                "moves up only as it would run past the list's end",
+                [
+                    [320, 50],
+                    [320, 100],
+                    [320, 200],
+                ],
+                [320, 300, 200],
+            ],
+            [
+                "goes no further than the list's top when it can't fit",
+                [
+                    [320, 50],
+                    [320, 200],
+                    [320, 500],
+                ],
+                [320, 200, 99],
+            ],
+            [
+                "is slid to from out of view",
+                [
+                    [900, 50],
+                    [900, 50],
+                    [900, 50],
+                ],
+                [900, 350 + 550 / 8, 350],
+            ],
+        ])("a row opened in the list %s", async (_name, steps, places) => {
+            const card = await mount({ entities: ["sensor.trains"], list: true }, trains);
+            const list = card.shadowRoot!.querySelector<HTMLElement>(".list")!;
+            card["selected"] = first(card);
+            let [now, at] = [0, 0];
+            let frame: FrameRequestCallback | undefined;
+            let scrolled = 0;
+            Object.defineProperty(list, "scrollTop", { get: () => scrolled, set: (value: number) => (scrolled = value) });
+            const top = () => steps[at]![0] - scrolled;
+            vi.spyOn(performance, "now").mockImplementation(() => now);
+            vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => ((frame = callback), 1));
+            vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+                return (this === list ? { top: 100, bottom: 400 } : { top: top(), height: steps[at]![1] }) as unknown as DOMRect;
+            });
+            try {
+                card["followRow"]();
+                const seen = [top()];
+                for ([now, at] of [
+                    [125, 1],
+                    [250, 2],
+                ] as const) {
+                    frame!(now);
+                    seen.push(top());
+                }
+                expect(seen).toEqual(places);
+            } finally {
+                vi.unstubAllGlobals();
+                vi.restoreAllMocks();
+            }
         });
 
         it.each<[string, [number, number], number]>([
@@ -1157,78 +1303,68 @@ describe("the details", () => {
         expect(drawn.reveals.map(([, covered]) => covered)).toEqual([0]);
     });
 
-    describe("in a list too short for them", () => {
-        const shadow = (card: Card) => card.shadowRoot!;
-        const compactCard = async () => {
-            const card = await mount({ entities: ["sensor.trains"], list: true }, trains);
-            card["setCompact"](true);
+    it("counts only what of the sheet is over the map, not over the list under it", async () => {
+        vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+            return this.classList.contains("sheet") ? 280 : this.classList.contains("list") ? 186 : 0;
+        });
+        const card = await mount({ entities: ["sensor.trains"], list: true, list_rows: 3 }, trains);
+        card["compact"] = true;
+        card["select"](first(card));
+        await card.updateComplete;
+        expect(drawn.reveals.at(-1)![1]).toBe(84);
+    });
+});
+
+describe("the header", () => {
+    const trains = {
+        "sensor.trains": feedState("sensor.trains", [trainFeature()], {
+            list: { sort: ["delay", "number"].map((key) => ({ key, label: key, property: key })) },
+        }),
+    };
+
+    it.each<[string, Record<string, unknown>, string[], boolean]>([
+        ["a title", { title: "Trains" }, ["look-title", "count"], false],
+        ["a title and a list", { title: "Trains", list: true }, ["look-title", "count", "round sort"], false],
+        ["an icon alone", { icon: "mdi:train" }, ["look-disc", "look-title", "count"], false],
+        ["neither", {}, [], false],
+        ["neither and a list, whose order is then over the map", { list: true }, [], true],
+    ])("has its parts with %s", async (_name, extra, expected, overMap) => {
+        const card = await mount({ entities: ["sensor.trains"], ...extra }, trains);
+        expect([...(card.shadowRoot!.querySelector(".header")?.children ?? [])].map((part) => part.className)).toEqual(expected);
+        expect(card.shadowRoot!.querySelector(".controls .sort") !== null).toBe(overMap);
+    });
+
+    // At 10 px a character the title takes 60 px, and the count 60, its pill 17 and a gap 8. The padding is 16 px a side,
+    // and the icon and the order's button each take 32 px and a gap.
+    it.each<[string, Record<string, unknown>, number]>([
+        ["a title", {}, 177],
+        ["an icon too", { icon: "mdi:train" }, 217],
+        ["an icon and the order's button too", { icon: "mdi:train", list: true }, 257],
+    ])("leaves the count out when it would cut the title, with %s", async (_name, extra, fits) => {
+        const card = await mount({ entities: ["sensor.trains"], title: "Trains", ...extra }, trains);
+        const context = { font: "", measureText: (text: string) => ({ width: text.length * 10 }) };
+        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as unknown as null);
+        vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(32);
+        vi.stubGlobal("getComputedStyle", () => ({
+            columnGap: "8px",
+            paddingLeft: "16px",
+            paddingRight: "16px",
+            font: "",
+            fontFamily: "",
+        }));
+        const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get");
+        const shown = async (pixels: number) => {
+            width.mockReturnValue(pixels);
+            card["fitHeader"]();
             await card.updateComplete;
-            return card;
+            return card.shadowRoot!.querySelector(".count") !== null;
         };
-
-        it("selects a row without unfolding it, and offers its details from a button beside it", async () => {
-            const card = await compactCard();
-            shadow(card).querySelector<HTMLButtonElement>(".row")!.click();
-            await card.updateComplete;
-            expect(shadow(card).querySelector(".item.picked")).not.toBeNull();
-            expect(shadow(card).querySelector(".item.open, .unfold-body, .overlay")).toBeNull();
-            expect(shadow(card).querySelector(".row")!.getAttribute("aria-pressed")).toBe("true");
-            expect(shadow(card).querySelectorAll(".details-button")).toHaveLength(1);
-        });
-
-        it("opens the details over the card from the button, and closes them with the close button or Escape", async () => {
-            const card = await compactCard();
-            card["select"](first(card));
-            await card.updateComplete;
-            shadow(card).querySelector<HTMLButtonElement>(".details-button")!.click();
-            await card.updateComplete;
-            const overlay = shadow(card).querySelector(".overlay")!;
-            expect(overlay.getAttribute("role")).toBe("dialog");
-            expect(overlay.querySelector(".overlay-body")!.textContent!.trim()).not.toBe("");
-            shadow(card).querySelector<HTMLButtonElement>(".overlay-close")!.click();
-            await card.updateComplete;
-            expect(shadow(card).querySelector(".overlay")).toBeNull();
-            expect(shadow(card).querySelector(".item.picked")).not.toBeNull();
-            shadow(card).querySelector<HTMLButtonElement>(".details-button")!.click();
-            await card.updateComplete;
-            shadow(card)
-                .querySelector(".overlay")!
-                .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-            await card.updateComplete;
-            expect(shadow(card).querySelector(".overlay")).toBeNull();
-        });
-
-        it("keeps an item's details open as the list switches between too short and tall enough", async () => {
-            const card = await mount({ entities: ["sensor.trains"], list: true }, trains);
-            card["select"](first(card));
-            await card.updateComplete;
-            expect(shadow(card).querySelector(".item.open")).not.toBeNull();
-            card["setCompact"](true);
-            await card.updateComplete;
-            expect(shadow(card).querySelector(".overlay")).not.toBeNull();
-            card["setCompact"](false);
-            await card.updateComplete;
-            expect(shadow(card).querySelector(".overlay")).toBeNull();
-            expect(shadow(card).querySelector(".item.open")).not.toBeNull();
-        });
-
-        // Held, the list's room is its own height; otherwise list_height, as it grows with its rows up to it.
-        it.each<[string, Record<string, unknown>, boolean, number, boolean]>([
-            ["held, with a list shorter than 400 px", { height: 450 }, false, 300, true],
-            ["held, with a list of 400 px", { height: 600 }, false, 400, false],
-            ["not held, with list_height under 400 px", { list_height: 300 }, false, 120, true],
-            ["not held, with the default list_height", {}, false, 120, false],
-            ["held and wide, with the list beside the map", { height: 450 }, true, 300, false],
-        ])("tells a list %s", async (_name, extra, wide, height, compact) => {
-            const card = await mount({ entities: ["sensor.trains"], list: true, ...extra }, trains);
-            card["wide"] = wide;
-            await card.updateComplete;
-            const list = shadow(card).querySelector<HTMLElement>(".list")!;
-            Object.defineProperty(list, "clientWidth", { value: 360, configurable: true });
-            list.getBoundingClientRect = () => ({ height }) as DOMRect;
-            card["measureList"]();
-            expect(card["compact"]).toBe(compact);
-        });
+        try {
+            expect([await shown(fits - 1), await shown(fits)]).toEqual([false, true]);
+        } finally {
+            vi.unstubAllGlobals();
+            vi.restoreAllMocks();
+        }
     });
 });
 
@@ -1238,630 +1374,78 @@ describe("the height", () => {
     });
 
     const trains = { "sensor.trains": feedState("sensor.trains", [trainFeature()]) };
-    // The card's height, without the map's and the list's own heights that come first.
-    const style = (card: HTMLElement) =>
-        card
-            .shadowRoot!.querySelector("ha-card")!
-            .getAttribute("style")!
-            .split(";")
-            .map((part) => part.trim())
-            .filter((part) => part && !part.startsWith("--"))
-            .join("; ");
 
-    // Held, the card keeps its border (2 px), its title on one line (48 px) and room for the details' sheet over a map of
-    // 200 px, and with the list, the list's border, header and room for the rows to scroll (163 px). The map gives way to
-    // its 200 px with the list too, whatever its own height.
-    it.each<[string, Record<string, unknown>, string | undefined, string, number]>([
-        ["by its content", {}, undefined, "", 4],
-        ["to a height", { title: "Trains", height: 400 }, undefined, "height: 400px", 5],
-        ["to a height below its minimum", { title: "Trains", height: 120 }, undefined, "height: 250px", 5],
-        ["to a height below its minimum, with no title", { height: 120 }, undefined, "height: 202px", 4],
-        ["up to a limit", { title: "Trains", max_height: 600 }, undefined, "max-height: 600px", 5],
-        [
-            "with the list, to a height below the map's and the list's least, whatever the map's own height",
-            { title: "Trains", list: true, map_height: 340, height: 300 },
-            undefined,
-            "height: 413px",
-            7,
-        ],
-        [
-            "with the list up to a limit",
-            { title: "Trains", list: true, map_height: 340, max_height: 700 },
-            undefined,
-            "max-height: 700px",
-            7,
-        ],
-        [
-            "with the list and no title, to a height below the map's and the list's least",
-            { list: true, height: 100 },
-            undefined,
-            "height: 365px",
-            6,
-        ],
-        ["up to a limit below its minimum", { title: "Trains", max_height: 120 }, undefined, "max-height: 250px", 5],
-        ["by nothing in the auto mode over a height", { height_mode: "auto", height: 400 }, undefined, "", 4],
-        ["by nothing in the fixed mode with no height", { height_mode: "fixed" }, undefined, "", 4],
-        ["by rows in a sections view", { height: 400, grid_options: { rows: 6 } }, "grid", "height: 100%", 4],
-        ["by the older layout options' rows in a sections view", { layout_options: { grid_rows: 6 } }, "grid", "height: 100%", 4],
-        ["with the list, by rows in a sections view", { list: true, grid_options: { rows: 9 } }, "grid", "height: 100%", 6],
-        [
-            "by grid rows outside a sections view, which leave the mode",
-            { height: 400, grid_options: { rows: 6 } },
-            undefined,
-            "height: 400px",
-            4,
-        ],
-    ])("is held %s", async (_name, extra, layout, expected, minRows) => {
+    it.each<[string, Record<string, unknown>, number, number]>([
+        // The map of five rows, and the header's row; in a masonry view's units of 50 px.
+        ["the map alone", {}, 3, 7],
+        ["a title", { title: "Trains" }, 4, 8],
+        ["a list", { list: true }, 5, 16],
+        ["a title and a list", { title: "Trains", list: true }, 6, 17],
+        ["a map of its own height", { map_height: 200 }, 3, 5],
+    ])("needs its least rows and tells its size with %s", async (_name, extra, minRows, size) => {
         const card = await mount({ entities: ["sensor.trains"], ...extra }, trains);
-        card.layout = layout;
-        await card.updateComplete;
-        expect(style(card)).toBe(expected);
-        expect(card.shadowRoot!.querySelector("ha-card")!.classList.contains("held")).toBe(expected !== "");
-        // Growing up to a limit, its list is as tall as unheld until the card reaches it.
-        expect(card.shadowRoot!.querySelector("ha-card")!.classList.contains("growing")).toBe(expected.startsWith("max-height"));
-        expect(card.getGridOptions().min_rows).toBe(minRows);
-    });
-
-    // A held card keeps these to one line, so its minimum holds at any width: the title above the map, the list's own
-    // title when wide, or the count in its place.
-    it.each<[string, Record<string, unknown>, boolean, string[]]>([
-        ["a title and no list", { title: "Trains" }, false, ["card-title"]],
-        ["a title and no list, wide", { title: "Trains" }, true, ["card-title"]],
-        ["a title over the list", { title: "Trains", list: true }, false, ["card-title", "count"]],
-        ["a title in the list beside the map", { title: "Trains", list: true }, true, ["list-title"]],
-        ["no title, the list below", { list: true }, false, ["count"]],
-        ["no title, the list beside the map", { list: true }, true, ["count"]],
-        ["no title and no list", {}, false, []],
-        ["no title and no list, wide", {}, true, []],
-    ])("heads a held card with %s", async (_name, extra, wide, expected) => {
-        const card = await mount({ entities: ["sensor.trains"], height: 600, ...extra }, trains);
-        card["wide"] = wide;
-        await card.updateComplete;
-        const heads = [...card.shadowRoot!.querySelectorAll(".card-title, .list-title, .count")].map((element) => element.className);
-        expect(heads).toEqual(expected);
-        expect(card.shadowRoot!.querySelector("ha-card")!.classList.contains("held")).toBe(true);
-    });
-
-    // A card is 64k − 8 px tall on k rows. The map's part (the body when wide) has grown by the given pixels past
-    // map_height, which the measure leaves out.
-    it.each<[string, Record<string, unknown>, string | undefined, boolean, number, number, string]>([
-        ["a title and the map, to the next row", { title: "Trains" }, "grid", false, 350, 0, "min-height: 376px"],
-        ["once filled, on the same row", { title: "Trains" }, "grid", false, 376, 26, "min-height: 376px"],
-        ["once filled, a row less when the map gives it back", { title: "Trains" }, "grid", false, 440, 90, "min-height: 376px"],
-        ["narrow turned wide, the rows of the list below given back", { list: true }, "grid", true, 700, 388, "min-height: 312px"],
-        ["the list beside the map, 2 px short", { list: true, map_height: 500 }, "grid", true, 502, 0, "min-height: 504px"],
-        ["the list beside the map, once filled", { list: true, map_height: 500 }, "grid", true, 504, 2, "min-height: 504px"],
-        ["already on a row", { map_height: 438 }, "grid", false, 440, 0, "min-height: 440px"],
-        ["the list below, shrunk past a row", { list: true, map_height: 340 }, "grid", false, 504, 104, "min-height: 440px"],
-        ["the panel beside the map, with no list", { title: "Trains" }, "grid", true, 350, 0, "min-height: 376px"],
-        [
-            "the panel beside the map, once filled, a row less when the body gives it back",
-            { title: "Trains" },
-            "grid",
-            true,
-            440,
-            90,
-            "min-height: 376px",
-        ],
-        [
-            "automatic rows set in the layout tab",
-            { title: "Trains", grid_options: { rows: "auto" } },
-            "grid",
-            false,
-            350,
-            0,
-            "min-height: 376px",
-        ],
-        [
-            "the max mode with no limit, which holds nothing",
-            { title: "Trains", height_mode: "max" },
-            "grid",
-            false,
-            350,
-            0,
-            "min-height: 376px",
-        ],
-        [
-            "the fixed mode with no height, which holds nothing",
-            { title: "Trains", height_mode: "fixed" },
-            "grid",
-            false,
-            350,
-            0,
-            "min-height: 376px",
-        ],
-        ["not outside a sections view", { title: "Trains" }, undefined, false, 350, 0, ""],
-        ["not when held to a height", { title: "Trains", height: 400 }, "grid", false, 400, 52, "height: 400px"],
-        ["up to a limit, under it", { title: "Trains", max_height: 600 }, "grid", false, 350, 0, "max-height: 568px; min-height: 376px"],
-        ["up to a limit, over it", { title: "Trains", max_height: 600 }, "grid", false, 900, 0, "max-height: 568px; min-height: 568px"],
-        ["not when held by rows", { grid_options: { rows: 6 } }, "grid", false, 376, 76, "height: 100%"],
-    ])("ends on a whole row with %s", async (_name, extra, layout, wide, height, grown, expected) => {
-        const card = await mount({ entities: ["sensor.trains"], ...extra }, trains);
-        const internals = card as unknown as { wide: boolean; fillRows(): void };
-        card.layout = layout;
-        internals.wide = wide;
-        await card.updateComplete;
-        const root = card.shadowRoot!;
-        const haCard = root.querySelector<HTMLElement>("ha-card")!;
-        const part = root.querySelector<HTMLElement>(wide ? ".body" : ".map-wrap")!;
-        const mapHeight = Number(extra.map_height ?? 300);
-        Object.defineProperty(haCard, "clientWidth", { value: wide ? 1000 : 500, configurable: true });
-        haCard.getBoundingClientRect = () => ({ height }) as DOMRect;
-        part.getBoundingClientRect = () => ({ height: mapHeight + grown }) as DOMRect;
-        internals.fillRows();
-        await card.updateComplete;
-        expect(style(card)).toBe(expected);
-        expect(haCard.classList.contains("filled")).toBe(expected.includes("min-height"));
-    });
-
-    // A card 312.4 px tall, a fraction over five rows, and then 380 px with its map grown 20 px, drawn at 0.8 as a dialog
-    // opening draws it.
-    it.each([
-        ["a fraction of a pixel over a row, on the next one", 312.4, 0, 1, "min-height: 376px"],
-        ["drawn scaled, in the layout's pixels", 380, 20, 0.8, "min-height: 376px"],
-    ])("ends %s", async (_name, height, grown, scale, expected) => {
-        const card = await mount({ entities: ["sensor.trains"], title: "Trains" }, trains);
-        card.layout = "grid";
-        await card.updateComplete;
-        const root = card.shadowRoot!;
-        const haCard = root.querySelector<HTMLElement>("ha-card")!;
-        Object.defineProperty(haCard, "clientWidth", { value: 500, configurable: true });
-        haCard.style.width = "500px";
-        haCard.getBoundingClientRect = () => ({ height: height * scale, width: 500 * scale }) as DOMRect;
-        root.querySelector<HTMLElement>(".map-wrap")!.getBoundingClientRect = () => ({ height: (300 + grown) * scale }) as DOMRect;
-        (card as unknown as { fillRows(): void }).fillRows();
-        await card.updateComplete;
-        expect(style(card)).toBe(expected);
-    });
-
-    it.each<[string, (card: HTMLElement, haCard: HTMLElement) => void]>([
-        ["leaving a sections view", (card) => ((card as unknown as { layout?: string }).layout = undefined)],
-        ["hidden", (_card, haCard) => Object.defineProperty(haCard, "clientWidth", { value: 0, configurable: true })],
-    ])("lets go of its rows when %s", async (_name, change) => {
-        const card = await mount({ entities: ["sensor.trains"], title: "Trains" }, trains);
-        const internals = card as unknown as { fillRows(): void };
-        card.layout = "grid";
-        await card.updateComplete;
-        const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
-        Object.defineProperty(haCard, "clientWidth", { value: 500, configurable: true });
-        haCard.getBoundingClientRect = () => ({ height: 350 }) as DOMRect;
-        internals.fillRows();
-        await card.updateComplete;
-        expect(style(card)).toBe("min-height: 376px");
-        change(card, haCard);
-        await card.updateComplete;
-        internals.fillRows();
-        await card.updateComplete;
-        expect(style(card)).toBe("");
-        expect(haCard.classList.contains("filled")).toBe(false);
-    });
-
-    it("leaves a hidden card's rows alone", async () => {
-        const card = await mount({ entities: ["sensor.trains"], title: "Trains" }, trains);
-        card.layout = "grid";
-        await card.updateComplete;
-        (card as unknown as { fillRows(): void }).fillRows();
-        await card.updateComplete;
-        expect(style(card)).toBe("");
-    });
-
-    describe("measures its rows when they may have changed", () => {
-        let frames = new Map<number, FrameRequestCallback>();
-        let nextFrame = 1;
-        let observed: Map<Element, (entries: unknown[]) => void>;
-
-        beforeEach(() => {
-            frames = new Map();
-            observed = new Map();
-            vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-                frames.set(nextFrame, callback);
-                return nextFrame++;
-            });
-            vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
-            vi.stubGlobal(
-                "ResizeObserver",
-                class {
-                    constructor(private readonly callback: (entries: unknown[]) => void) {}
-                    observe(target: Element) {
-                        observed.set(target, this.callback);
-                    }
-                    unobserve(target: Element) {
-                        observed.delete(target);
-                    }
-                    disconnect() {
-                        observed.clear();
-                    }
-                },
-            );
-        });
-
-        afterEach(() => {
-            vi.unstubAllGlobals();
-        });
-
-        /** Runs the frames due, and those their updates ask for, until the card asks for no more. */
-        async function runFrames(card: HTMLElement & { updateComplete: Promise<boolean> }): Promise<void> {
-            while (frames.size) {
-                const due = [...frames.values()];
-                frames.clear();
-                due.forEach((frame) => frame(0));
-                await card.updateComplete;
-            }
-        }
-
-        /** The card's rows as it shows them: its min-height, and whether its map takes the height added. */
-        function rows(card: HTMLElement): [string, boolean] {
-            return [style(card), card.shadowRoot!.querySelector("ha-card")!.classList.contains("filled")];
-        }
-
-        /** A narrow card with a title over a map of its own 300 px, `height` tall in all. */
-        function laidOut(card: HTMLElement, height: number): HTMLElement {
-            const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
-            Object.defineProperty(haCard, "clientWidth", { value: 500, configurable: true });
-            haCard.getBoundingClientRect = () => ({ height }) as DOMRect;
-            card.shadowRoot!.querySelector<HTMLElement>(".map-wrap")!.getBoundingClientRect = () => ({ height: 300 }) as DOMRect;
-            return haCard;
-        }
-
-        /** A card filled in a sections view, by only the frame of the update that put it there. */
-        async function filled() {
-            const card = await mount({ entities: ["sensor.trains"], title: "Trains" }, trains);
-            // The frames of the card's first updates, which a browser would have run long before.
-            await runFrames(card);
-            laidOut(card, 350);
-            card.layout = "grid";
-            await card.updateComplete;
-            await runFrames(card);
-            return card;
-        }
-
-        it("after the update that puts it in a sections view", async () => {
-            const card = await filled();
-            expect(rows(card)).toEqual(["min-height: 376px", true]);
-        });
-
-        it("when the card changes size with nothing else changed, such as a title wrapping", async () => {
-            const card = await filled();
-            laidOut(card, 410);
-            expect(frames.size).toBe(0);
-            // An observer sees only a block's box change size, not an inline element's.
-            expect(getComputedStyle(card).display).toBe("block");
-            observed.get(card)!([{ target: card, contentRect: { width: 500 } }]);
-            await card.updateComplete;
-            await runFrames(card);
-            expect(rows(card)).toEqual(["min-height: 440px", true]);
-        });
-
-        it("when the card changes size after it has left the page and come back, as edit mode moving it does", async () => {
-            const card = await filled();
-            card.remove();
-            document.body.append(card);
-            await card.updateComplete;
-            await runFrames(card);
-            laidOut(card, 410);
-            observed.get(card)!([{ target: card, contentRect: { width: 500 } }]);
-            await card.updateComplete;
-            await runFrames(card);
-            expect(rows(card)).toEqual(["min-height: 440px", true]);
-        });
-
-        it("and lets go of its rows on the update that takes it out of a sections view", async () => {
-            const card = await filled();
-            card.layout = undefined;
-            await card.updateComplete;
-            await runFrames(card);
-            expect(rows(card)).toEqual(["", false]);
-        });
-    });
-
-    describe("measures how its list's rows split only when they may have changed", () => {
-        type Card = InstanceType<typeof MapFeedCard>;
-        let frames: FrameRequestCallback[] = [];
-
-        beforeEach(() => {
-            frames = [];
-            vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
-            vi.stubGlobal("cancelAnimationFrame", (id: number) => delete frames[id - 1]);
-        });
-
-        afterEach(() => {
-            vi.unstubAllGlobals();
-        });
-
-        async function runFrames(card: Card): Promise<void> {
-            while (frames.some(Boolean)) {
-                const due = frames.filter(Boolean);
-                frames = [];
-                due.forEach((frame) => frame(0));
-                await card.updateComplete;
-            }
-        }
-
-        /** A card with a list, its first frames run, and its measuring counted from here on. */
-        async function listed() {
-            const card = await mount({ entities: ["sensor.trains"], list: true }, trains);
-            await runFrames(card);
-            return { card, measured: vi.spyOn(card as unknown as { splitRows(): void }, "splitRows") };
-        }
-
-        const firstKey = (card: Card) => [...card["view"]!.items.keys()][0]!;
-        const changedFeed = () => hass({ "sensor.trains": feedState("sensor.trains", [{ ...trainFeature(), id: "train:9" }]) });
-
-        it("not when an item is selected and closed", async () => {
-            const { card, measured } = await listed();
-            card["select"](firstKey(card));
-            await card.updateComplete;
-            await runFrames(card);
-            card["select"](null);
-            await card.updateComplete;
-            // The details are dropped once they have folded away, in an update of its own.
-            await new Promise((resolve) => setTimeout(resolve, 350));
-            await card.updateComplete;
-            await runFrames(card);
-            expect(card["closing"].size).toBe(0);
-            expect(measured).not.toHaveBeenCalled();
-        });
-
-        it("at once and again on the frame when a feed changes", async () => {
-            const { card, measured } = await listed();
-            card.hass = changedFeed();
-            await card.updateComplete;
-            expect(measured).toHaveBeenCalledTimes(1);
-            await runFrames(card);
-            expect(measured).toHaveBeenCalledTimes(2);
-        });
-
-        it("on the frame a feed's change asked for, though an item was selected before it ran", async () => {
-            const { card, measured } = await listed();
-            card.hass = changedFeed();
-            await card.updateComplete;
-            card["select"](firstKey(card));
-            await card.updateComplete;
-            expect(measured).toHaveBeenCalledTimes(1);
-            await runFrames(card);
-            expect(measured).toHaveBeenCalledTimes(2);
-        });
-
-        it("when an item is selected in a compact list, where its row makes room for the details button", async () => {
-            const { card, measured } = await listed();
-            card["setCompact"](true);
-            await card.updateComplete;
-            await runFrames(card);
-            measured.mockClear();
-            card["select"](firstKey(card));
-            await card.updateComplete;
-            expect(measured).toHaveBeenCalled();
-        });
-    });
-
-    it("refuses a height that isn't a positive number of pixels", () => {
-        const card = document.createElement("map-feed-card") as InstanceType<typeof MapFeedCard>;
-        expect(() => card.setConfig({ entities: ["sensor.trains"], height: -5 })).toThrow(/height/);
-        expect(() => card.setConfig({ entities: ["sensor.trains"], height_mode: "tall" })).toThrow(/height_mode/);
-    });
-
-    it("refuses a row step other than whole or half rows", () => {
-        const card = document.createElement("map-feed-card") as InstanceType<typeof MapFeedCard>;
-        expect(() => card.setConfig({ entities: ["sensor.trains"], row_step: "quarter" })).toThrow(/row_step/);
-        expect(() => card.setConfig({ entities: ["sensor.trains"], row_step: "half" })).not.toThrow();
-        expect(() => card.setConfig({ entities: ["sensor.trains"], row_step: null })).not.toThrow();
-    });
-
-    const scrolled = (part: Element) => {
-        Object.defineProperty(part, "scrollHeight", { value: 500, configurable: true });
-        Object.defineProperty(part, "clientHeight", { value: 200, configurable: true });
-    };
-    const fades = (part: Element) => ["fades", "fade-top", "fade-bottom"].filter((name) => part.classList.contains(name));
-
-    it.each<[string, Record<string, unknown>, string | undefined, string[]]>([
-        ["held to a height", { height: 600 }, undefined, ["fades", "fade-bottom"]],
-        ["held up to a limit", { max_height: 600 }, undefined, ["fades", "fade-bottom"]],
-        ["held by rows in a sections view", { grid_options: { rows: 10 } }, "grid", ["fades", "fade-bottom"]],
-        [
-            "held to a height with automatic rows in a sections view",
-            { height: 600, grid_options: { rows: "auto" } },
-            "grid",
-            ["fades", "fade-bottom"],
-        ],
-        ["held by the older layout options' rows", { layout_options: { grid_rows: 10 } }, "grid", ["fades", "fade-bottom"]],
-        ["never in auto", {}, undefined, []],
-        ["never in auto with automatic rows in a sections view", { grid_options: { rows: "auto" } }, "grid", []],
-        ["never by grid rows outside a sections view", { grid_options: { rows: 10 } }, undefined, []],
-        ["never in the auto mode over a height", { height_mode: "auto", height: 600 }, undefined, []],
-        ["never with automatic rows and no mode", { grid_options: { rows: "auto" } }, undefined, []],
-    ])("fades the list's bottom edge %s", async (_name, extra, layout, expected) => {
-        const card = await mount({ entities: ["sensor.trains"], list: true, ...extra }, trains);
-        card.layout = layout;
-        await card.updateComplete;
-        scrolled(card.shadowRoot!.querySelector(".list .rows")!);
-        card.requestUpdate();
-        await card.updateComplete;
-        expect(fades(card.shadowRoot!.querySelector(".list .rows")!)).toEqual(expected);
-    });
-
-    it.each<[string, Record<string, unknown>, string | undefined, string]>([
-        ["sized by its content", {}, undefined, ""],
-        ["held to a height", { height: 600 }, undefined, "height: 600px"],
-        ["held up to a limit", { max_height: 600 }, undefined, "max-height: 600px"],
-        ["held by rows in a sections view", { grid_options: { rows: 8 } }, "grid", "height: 100%"],
-        [
-            "held to a height with automatic rows in a sections view",
-            { height: 600, grid_options: { rows: "auto" } },
-            "grid",
-            "height: 600px",
-        ],
-    ])("never fades the details' sheet when it is %s", async (_name, extra, layout, held) => {
-        const card = await mount({ entities: ["sensor.trains"], ...extra }, trains);
-        card.layout = layout;
-        await card.updateComplete;
-        expect(style(card)).toBe(held);
-        card["select"]([...card["view"]!.items.keys()][0]!);
-        await card.updateComplete;
-        scrolled(card.shadowRoot!.querySelector(".sheet")!);
-        card.requestUpdate();
-        await card.updateComplete;
-        expect(fades(card.shadowRoot!.querySelector(".sheet")!)).toEqual([]);
-    });
-
-    it("lets go of its height and the list's fade when set back to its content, and holds them again", async () => {
-        const card = await mount({ entities: ["sensor.trains"], list: true, height: 600 }, trains);
-        const rows = () => card.shadowRoot!.querySelector(".list .rows")!;
-        scrolled(rows());
-        card.requestUpdate();
-        await card.updateComplete;
-        expect([style(card), fades(rows())]).toEqual(["height: 600px", ["fades", "fade-bottom"]]);
-        card.setConfig({ type: "custom:map-feed-card", entities: ["sensor.trains"], list: true });
-        await card.updateComplete;
-        expect([style(card), fades(rows())]).toEqual(["", []]);
-        card.setConfig({ type: "custom:map-feed-card", entities: ["sensor.trains"], list: true, height: 600 });
-        await card.updateComplete;
-        expect([style(card), fades(rows())]).toEqual(["height: 600px", ["fades", "fade-bottom"]]);
-    });
-
-    // A masonry view's size in units of 50 px: the title, the map and the list by their heights, or the height held to.
-    it.each<[string, Record<string, unknown>, number]>([
-        ["by its content", {}, 9],
-        ["by its content with the list", { list: true }, 18],
-        ["held to a height", { height: 400 }, 8],
-        ["up to a limit above its content", { max_height: 900 }, 9],
-        ["up to a limit below its content", { max_height: 300 }, 6],
-        ["with the list, held to a height below its minimum", { list: true, height: 300 }, 7],
-    ])("tells a masonry view its size %s", async (_name, extra, size) => {
-        const card = await mount({ entities: ["sensor.trains"], ...extra }, trains);
+        expect(card.getGridOptions()).toEqual({ columns: "full", min_columns: 6, min_rows: minRows });
         expect(card.getCardSize()).toBe(size);
     });
-});
 
-describe("a list row's layout", () => {
-    /** The keys of the rows whose height was read, in order, twice for each row measured. */
-    let measured: string[] = [];
-
-    /**
-     * A card whose rows each need `whole` px for their texts with no word broken, and have 200 px beside a value on
-     * one line, 260 px with the value under them, and 300 px with the chip on a line of its own as well. Each row is
-     * `heights` tall with its value beside its texts and under them.
-     */
-    function rowsOf(needs: Array<[string, number, [number, number]?]>): HTMLElement {
-        measured = [];
-        const card = document.createElement("ha-card");
-        const list = document.createElement("div");
-        list.className = "list";
-        for (const [key, whole, heights = [40, 60]] of needs) {
-            const item = document.createElement("div");
-            item.className = "item";
-            item.dataset.key = key;
-            const row = document.createElement("button");
-            row.className = "row";
-            const split = () => row.classList.contains("under") || row.classList.contains("apart");
-            Object.defineProperty(row, "offsetHeight", {
-                get: () => {
-                    measured.push(key);
-                    return split() ? heights[1] : heights[0];
-                },
-            });
-            for (const name of ["row-title", "row-value"]) {
-                const text = document.createElement("span");
-                text.className = name;
-                text.textContent = `${key} ${name}`;
-                const room = () => (row.classList.contains("apart") ? 300 : row.classList.contains("under") ? 260 : 200);
-                Object.defineProperty(text, "clientWidth", { get: room });
-                // Not measuring, a long word breaks to fit, as overflow-wrap lets it.
-                Object.defineProperty(text, "scrollWidth", {
-                    get: () => (row.classList.contains("measuring") ? whole : Math.min(whole, room())),
-                });
-                row.append(text);
-            }
-            item.append(row);
-            list.append(item);
-        }
-        card.append(list);
-        document.body.append(card);
-        return card;
-    }
-
-    it("keeps a row on one line while it fits, and splits only those that don't, as far as they need", () => {
-        const card = rowsOf([
-            ["fits", 200],
-            ["under", 201],
-            ["apart", 261],
-            ["never", 400],
-        ]);
-        card.querySelector(".row")!.classList.add("apart");
-        const { splits } = splitRows(card);
-        expect([...splits]).toEqual([
-            ["under", "under"],
-            ["apart", "apart"],
-            ["never", "apart"],
-        ]);
-        const classes = [...card.querySelectorAll<HTMLElement>(".row")].map((row) => row.className);
-        expect(classes).toEqual(["row", "row under", "row apart", "row apart"]);
-        expect(card.hasAttribute("data-measuring")).toBe(false);
-        expect([...card.querySelectorAll<HTMLElement>(".item")].every((item) => item.style.height === "")).toBe(true);
+    it("refuses the options of 1.x and sizes it can't keep, and says which", () => {
+        const set = (config: Record<string, unknown>) => () =>
+            (document.createElement("map-feed-card") as InstanceType<typeof MapFeedCard>).setConfig({ entities: ["sensor.x"], ...config });
+        expect(set({ height_mode: "fixed", list_height: 400 })).toThrow(/height_mode, list_height/);
+        expect(set({ list: true, rows: 4 })).toThrow(/rows.*at least 5/);
+        expect(set({ list: true, rows: 5 })).not.toThrow();
+        expect(set({ height: 100 })).toThrow(/height.*at least 184/);
+        expect(set({ list_rows: 0 })).toThrow(/list_rows/);
+        expect(set({ hide_scrollbar: "false" })).toThrow(/hide_scrollbar/);
     });
 
-    it("puts the value under texts that beside it would take more lines, and keeps it beside when no taller", () => {
-        const card = rowsOf([
-            ["squeezed", 150, [96, 80]],
-            ["even", 150, [60, 60]],
-        ]);
-        expect([...splitRows(card).splits]).toEqual([["squeezed", "under"]]);
+    // The sizes as laid out. A card is 64k − 8 px tall on k rows, and the header and the border take 62 px.
+    const sizes = (rows: number, fold = 0) => {
+        const of = (element: HTMLElement) => (element.classList.contains("rows") ? rows : element.classList.contains("unfold") ? fold : 0);
+        vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+            return this.classList.contains("unfold-body") ? 100 : of(this);
+        });
+        vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+    };
+    it.each<[string, Record<string, unknown>, string | undefined, number, string, string]>([
+        ["a map and no list", {}, "grid", 0, "376px", ""],
+        ["a map of its own height", { map_height: 300 }, "grid", 0, "376px", ""],
+        ["a list that fits, its rest going to the map", { list: true }, "grid", 50, "440px", "438px"],
+        ["a list that scrolls, which takes the rest itself", { list: true }, "grid", 900, "824px", "442px"],
+        ["a list outside a sections view, as tall as its rows up to its greatest", { list: true }, undefined, 60, "", "438px"],
+        ["its rows from the layout tab, which hold it", { list: true, grid_options: { rows: 8 } }, "grid", 900, "", ""],
+    ])("ends on a whole row with %s", async (_name, extra, layout, rows, least, most) => {
+        sizes(rows);
+        const card = await mount({ entities: ["sensor.trains"], title: "Trains", ...extra }, trains);
+        card.layout = layout;
+        await card.updateComplete;
+        card["fillRows"]();
+        expect(card.shadowRoot!.querySelector<HTMLElement>("ha-card")!.style.minHeight).toBe(least);
+        expect(card.shadowRoot!.querySelector<HTMLElement>(".list")?.style.maxHeight ?? "").toBe(most);
     });
 
-    it("measures again only the rows whose texts or room have changed, and all of them in a list of another width", () => {
-        const card = rowsOf([
-            ["fits", 200],
-            ["under", 201],
-            ["apart", 261],
-        ]);
-        const first = splitRows(card);
-        expect(new Set(measured)).toEqual(new Set(["fits", "under", "apart"]));
-
-        measured = [];
-        const same = splitRows(card, first);
-        expect(measured).toEqual([]);
-        expect(Object.fromEntries(same.splits)).toEqual(Object.fromEntries(first.splits));
-
-        card.querySelector('[data-key="under"] .row-title')!.textContent = "another text";
-        const changed = splitRows(card, same);
-        expect(measured).toEqual(["under", "under"]);
-        expect(Object.fromEntries(changed.splits)).toEqual({ under: "under", apart: "apart" });
-
-        measured = [];
-        card.querySelector('[data-key="fits"]')!.classList.add("picked");
-        splitRows(card, changed);
-        expect(measured).toEqual(["fits", "fits"]);
-
-        measured = [];
-        Object.defineProperty(card.querySelector(".list")!, "clientWidth", { value: 480 });
-        splitRows(card, changed);
-        expect(new Set(measured)).toEqual(new Set(["fits", "under", "apart"]));
-        expect([...card.querySelectorAll<HTMLElement>(".row")].some((row) => row.classList.contains("measuring"))).toBe(false);
+    it("lets go of the list's greatest height when the card widens and the list goes beside the map", async () => {
+        sizes(900);
+        const card = await mount({ entities: ["sensor.trains"], list: true, map_height: 600 }, trains);
+        card["fillRows"]();
+        const list = card.shadowRoot!.querySelector<HTMLElement>(".list")!;
+        expect(list.style.maxHeight).toBe("438px");
+        card["wide"] = true;
+        await card.updateComplete;
+        card["fillRows"]();
+        expect(list.style.maxHeight).toBe("");
     });
 
-    it("leaves a row unmeasured when its texts are each on one line as drawn, and measures one whose text wraps", () => {
-        const card = rowsOf([
-            ["short", 150],
-            ["wrapped", 150],
-            ["split", 150],
-        ]);
-        card.querySelector('[data-key="split"] .row')!.classList.add("under");
-        let read: Node | undefined;
-        vi.spyOn(document, "createRange").mockReturnValue({
-            selectNodeContents: (node: Node) => (read = node),
-            getClientRects: () => ({ length: read?.textContent === "wrapped row-title" ? 2 : 1 }),
-        } as unknown as Range);
-        splitRows(card);
-        vi.restoreAllMocks();
-        expect(new Set(measured)).toEqual(new Set(["wrapped", "split"]));
-        expect(card.querySelector('[data-key="split"] .row')!.className).toBe("row");
-    });
-
-    it("measures with no word broken and keeps the rows' widths from depending on whether the list scrolls", () => {
-        const styles = (customElements.get("map-feed-card") as unknown as { styles: Array<{ cssText: string }> }).styles
-            .map((sheet) => sheet.cssText)
-            .join("\n");
-        expect(styles).toMatch(/\.row\.measuring :is\(\.row-title, \.row-sub, \.row-value\)\s*\{\s*overflow-wrap: normal/);
-        expect(styles).toMatch(/\.rows \{[^}]*scrollbar-gutter: stable/);
-        expect(styles).toMatch(/ha-card\[data-measuring\] \.rows \{\s*overflow-anchor: none/);
+    it("goes to the height its open row comes to while the row still slides", async () => {
+        sizes(50, 30);
+        const card = await mount({ entities: ["sensor.trains"], title: "Trains", list: true }, trains);
+        card.layout = "grid";
+        card["select"]([...card["view"]!.items.keys()][0]!);
+        await card.updateComplete;
+        await new Promise((resolve) => setTimeout(resolve));
+        await card.updateComplete;
+        card["fillRows"]();
+        // 372 px above the list, its 50 px now and 10 px under it, and the 70 px the details still grow: 502 px is on eight rows.
+        expect(card.shadowRoot!.querySelector<HTMLElement>("ha-card")!.style.minHeight).toBe("504px");
     });
 });

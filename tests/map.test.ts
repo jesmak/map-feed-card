@@ -651,23 +651,23 @@ describe("laying the map out for a new size", () => {
         await map.init();
         fits.length = 0;
         map.fit(BOUNDS);
-        expect(fits.at(-1)).toEqual({ maxZoom: 13, padding: { top: 40, bottom: 40, left: 40, right: 40 }, animate: false });
+        expect(fits.at(-1)).toEqual({ maxZoom: 13, padding: { top: 40, bottom: 40, left: 40, right: 66 }, animate: false });
 
         let covered = { top: 38, bottom: 40 };
         map.fit(BOUNDS, true, () => covered);
-        expect(fits.at(-1)).toEqual({ maxZoom: 12, padding: { top: 62, bottom: 64, left: 40, right: 40 }, animate: false });
-        // A narrower card wraps the legend onto a second line.
+        expect(fits.at(-1)).toEqual({ maxZoom: 12, padding: { top: 62, bottom: 64, left: 40, right: 66 }, animate: false });
+        // A narrower card wraps the toggles onto a second line.
         covered = { top: 60, bottom: 40 };
         map.resize();
-        expect(fits.at(-1)).toEqual({ maxZoom: 12, padding: { top: 84, bottom: 64, left: 40, right: 40 }, animate: false });
+        expect(fits.at(-1)).toEqual({ maxZoom: 12, padding: { top: 84, bottom: 64, left: 40, right: 66 }, animate: false });
     });
 
-    it("pads a fit past a legend over the map's top and a note over its bottom", () => {
-        expect(fitPadding({ top: 0, bottom: 0 })).toEqual({ top: 40, bottom: 40, left: 40, right: 40 });
-        // A legend reaching 38 px in, and a note 40 px tall: the edge items' badges clear both.
-        expect(fitPadding({ top: 38, bottom: 40 })).toEqual({ top: 62, bottom: 64, left: 40, right: 40 });
+    it("pads a fit past the toggles over the map's top, the legend over its bottom and the buttons at its right", () => {
+        expect(fitPadding({ top: 0, bottom: 0 })).toEqual({ top: 40, bottom: 40, left: 40, right: 66 });
+        // Toggles reaching 38 px in, and a legend 40 px: the edge items' badges clear both.
+        expect(fitPadding({ top: 38, bottom: 40 })).toEqual({ top: 62, bottom: 64, left: 40, right: 66 });
         // Something barely over the edge needs no more than the padding already gives.
-        expect(fitPadding({ top: 10, bottom: 0 })).toEqual({ top: 40, bottom: 40, left: 40, right: 40 });
+        expect(fitPadding({ top: 10, bottom: 0 })).toEqual({ top: 40, bottom: 40, left: 40, right: 66 });
     });
 
     // After a tap, the map shows the item whenever the card asks, until someone moves the map; the next tap shows it again.

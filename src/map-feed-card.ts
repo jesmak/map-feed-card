@@ -1,6 +1,6 @@
 /**
  * A dashboard card that draws map feeds (docs/map-feed-format.md) on Home Assistant's own map, with the selected
- * item's details in a sheet over the bottom of the map, or in a panel beside it when the card is wide.
+ * item's details in a sheet from the card's bottom, in a panel over the side of a wide map, or unfolded in the list.
  */
 import { LitElement, css, html, nothing, unsafeCSS } from "lit";
 import type { PropertyValues, TemplateResult } from "lit";
@@ -8,9 +8,8 @@ import { customElement, property, query, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import maplibreCss from "maplibre-gl/dist/maplibre-gl.css?raw";
 
-import { DetailLoader, renderDetails, tagOf } from "./details";
+import { DetailLoader, feedText, renderDetails, tagOf } from "./details";
 import "./editor";
-import { ScrollFade, fadeStyles, scrollIndicator, validScrollIndicator, type ScrollIndicatorConfig } from "./fade";
 import {
     boundsOf,
     readFeed,
@@ -28,34 +27,48 @@ import {
     type LegendEntry,
 } from "./feed";
 import { entityName, type HomeAssistant } from "./hass";
-import { gridMinRows, heightCardSize, heightStyle, validHeight } from "./height";
-import { drawnScale, fillLimit, filledHeight, filledStyle, validRowStep, type RowStepConfig } from "./rows";
-import { countText, rowOf, sortOptions, sortRows, startingSort, type Row } from "./list";
+import { countText, rowOf, sortOptions, sortRows, startingSort, type Row, type SortOption } from "./list";
+import {
+    filledHeights,
+    gridRows,
+    heightStyle,
+    listHeight,
+    rowsHeight,
+    validHeight,
+    validListRows,
+    validRows,
+    wholeRows,
+    type SizeConfig,
+} from "./list-size";
 import { browserLanguage, translate } from "./localize/localize";
+import { lookHeader, lookPills, lookScroll, markBar } from "./look";
 import { FeedMap, type Covered, type DrawnArea, type DrawnPoint, type DrawnShape, type MapContent } from "./map";
 import { ensureToken, MapError } from "./map-tiles";
 import { readThemeColors } from "./map-theme";
-import { DEFAULT_SCROLL_INDICATOR, invalid, parseOptions, type CardOptions, type FeedOptions, type MapView } from "./options";
+import { DEFAULT_MAP_LIST_ROWS, invalid, parseOptions, type CardOptions, type FeedOptions, type MapView } from "./options";
 import { areaColor, canBeLate, DELAY_COLORS, delayClass, escapeHtml, pointColor, shapeColor, textOn } from "./style";
 
 /** Replaced at build time with the version in package.json. */
 declare const __CARD_VERSION__: string;
 
-type CardConfig = RowStepConfig & ScrollIndicatorConfig;
+type CardConfig = SizeConfig & { hide_scrollbar?: boolean };
 
 /** How often the ages in the details are redrawn, between the feeds' own updates. */
 const TICK_MS = 30_000;
 
-/** How long a row's details take to unfold or fold away, as in the styles. */
-const UNFOLD_MS = 220;
+/** How long a row's details take to unfold or fold away, Home Assistant's own duration as in the styles. */
+const UNFOLD_MS = 250;
+
+/** How long a tapped row waits for its detail action's rows, so it unfolds once with all of them, before it opens without. */
+const ROWS_WAIT_MS = 500;
 
 /** How long after a row was opened content that grows is still fitted into view. */
 const FIT_GROWTH_MS = 3000;
 
-/** From this width the details go beside the map instead of over it. */
+/** From this width the list goes beside the map, and without one the details over the map's side. */
 const WIDE_PX = 640;
-/** The order pill's own width around its name: its padding, the gap, the chevron and its border, as its styles set them. */
-const SORT_CHROME_PX = 44;
+/** Under this width the card's padding is 12 px. */
+const NARROW_PX = 400;
 
 let measurer: CanvasRenderingContext2D | null | undefined;
 
@@ -67,25 +80,32 @@ function textWidth(text: string, font: string): number {
     return measurer.measureText(text).width;
 }
 
+/** The count pill's padding at its sides, and a pixel for a text measured on a canvas. */
+const COUNT_PADDING_PX = 17;
+/** The legend's padding at its sides, which its width includes. */
+const LEGEND_PADDING_PX = 5;
+/** How far what is over the map keeps from its edges, as in the styles. */
+const MAP_EDGE_PX = 10;
 /** How much of the map the details' sheet leaves clear above it, for the item it shows. */
 const SHEET_CLEAR_PX = 96;
-/** Held to a height, the least the map keeps when it gives way, so the details' sheet still has room over it. */
-const MAP_MIN_PX = 200;
-/**
- * Held to a height with the list below the map, the least the list keeps: its border, its header and room below them for
- * the rows to scroll.
- */
-const LIST_MIN_PX = 163;
-/**
- * The least room a list under the map needs for an item's details to unfold in it, under their row: an aircraft's with
- * its picture are about 360 px, with the row and the list's header besides. In a shorter list a row only selects, and
- * its details open over the whole card from a button on the selected row.
- */
-const DETAILS_IN_LIST_MIN_PX = 400;
-/** The card's title, with its padding, on the one line a held card keeps it to. */
-const TITLE_PX = 48;
+/** The header with its padding. With the card's border and a map of whole rows less 10 px, it takes one row. */
+const HEADER_PX = 60;
 /** The card's border, above and below. */
 const BORDER_PX = 2;
+/** Held to a height, the least the map keeps, so the details' sheet still has room over it. */
+const MAP_MIN_PX = 180;
+/** Held to a height with the list below the map, the least the list keeps: two rows, and some of the next. */
+const LIST_MIN_PX = 120;
+/** How far the list ends from the card's bottom. With a row's own 6 px, its last text is 16 px from it, the card's padding. */
+const LIST_END_PX = 10;
+/**
+ * The least room a list under the map needs for an item's details to unfold in it, under their row: an aircraft's with
+ * its picture are about 360 px, with the row besides. In a shorter list they open in the sheet instead.
+ */
+const DETAILS_IN_LIST_MIN_PX = 400;
+
+/** MDI's information-outline, for MapLibre's button, which takes no element of the card's own. */
+const INFO_ICON = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z'/%3E%3C/svg%3E")`;
 
 console.info(
     `%c  MAP-FEED-CARD \n%c  ${__CARD_VERSION__}    `,
@@ -126,93 +146,37 @@ interface View {
     framedByItems: boolean;
 }
 
-/** A list row that doesn't fit on one line: its value under its texts, or its chip on a line of its own as well. */
-export type RowSplit = "under" | "apart";
-
-/** Whether a row's texts overflow their room, measured with their words whole. */
-function rowOverflows(row: HTMLElement): boolean {
-    return [...row.querySelectorAll<HTMLElement>(".row-title, .row-sub, .row-value")].some((text) => text.scrollWidth > text.clientWidth);
-}
-
-/**
- * Whether a row plainly needs no split, read as it is drawn: it has none, nothing in it overflows and each of its texts
- * is on one line. No word was broken to get them there, so they fit whole, and with its value under them the row could
- * only be taller. Reading changes nothing, where measuring lays the row out twice.
- */
-function fitsOnOneLine(row: HTMLElement): boolean {
-    if (row.classList.contains("under") || row.classList.contains("apart") || rowOverflows(row)) return false;
-    const range = document.createRange();
-    return [...row.querySelectorAll(".row-title, .row-sub")].every((text) => {
-        range.selectNodeContents(text);
-        return range.getClientRects().length === 1;
-    });
-}
-
-/** What the list's rows were measured as: the list's width then, and each row's texts and room and its split, by its item's key. */
-export interface RowMeasures {
-    width: number;
-    texts: Map<string, string>;
-    splits: Map<string, RowSplit>;
-}
-
-/**
- * Lays out the list's rows by what fits, by the key of their item. A row keeps its value beside its texts while no
- * word in them breaks and the row is no taller than with the value under them, as squeezed beside it the texts would
- * take a line a word. One that doesn't puts its value under its texts, and one whose words don't fit even so puts its
- * chip on a line of its own too. Each item is held to the height it is drawn at while its row is measured, so the
- * list doesn't change height for a moment and scroll back.
- *
- * A long list is measured as little as it can be, as measuring lays each row out twice. With the measures of `last`, a
- * row with the same texts and room in a list of the same width keeps its split, and a row that plainly fits on one line
- * isn't measured either.
- */
-export function splitRows(card: HTMLElement, last?: RowMeasures): RowMeasures {
-    const measures: RowMeasures = {
-        width: card.querySelector<HTMLElement>(".list")?.clientWidth ?? 0,
-        texts: new Map(),
-        splits: new Map(),
-    };
-    const rows: HTMLElement[] = [];
-    for (const row of card.querySelectorAll<HTMLElement>(".list .row")) {
-        const item = row.closest<HTMLElement>(".item");
-        const key = item?.dataset.key;
-        // A row picked in a compact list has less room, as its details button is beside it.
-        const text = `${row.textContent}|${item?.classList.contains("picked")}`;
-        if (key !== undefined) measures.texts.set(key, text);
-        if (key !== undefined && last?.width === measures.width && last.texts.get(key) === text) {
-            if (last.splits.has(key)) measures.splits.set(key, last.splits.get(key)!);
-        } else if (!fitsOnOneLine(row)) {
-            rows.push(row);
-        }
-    }
-    if (!rows.length) return measures;
-
-    const items = rows.map((row) => row.closest<HTMLElement>(".item"));
-    // Their layout height, not the drawn one, which a dialog opening with a scale shrinks.
-    const heights = items.map((item) => (item ? getComputedStyle(item).height : ""));
-    items.forEach((item, index) => item?.style.setProperty("height", heights[index]));
-    card.toggleAttribute("data-measuring", true);
-    rows.forEach((row) => {
-        row.classList.add("measuring");
-        row.classList.remove("under", "apart");
-    });
-    const beside = rows.map((row) => ({ over: rowOverflows(row), height: row.offsetHeight }));
-    rows.forEach((row) => row.classList.add("under"));
-    const under = rows.map((row) => ({ over: rowOverflows(row), height: row.offsetHeight }));
-    rows.forEach((row, index) => {
-        row.classList.remove("under", "measuring");
-        const split = !beside[index].over && beside[index].height <= under[index].height ? null : under[index].over ? "apart" : "under";
-        const key = items[index]?.dataset.key;
-        if (split) row.classList.add(split);
-        if (split && key) measures.splits.set(key, split);
-    });
-    card.toggleAttribute("data-measuring", false);
-    items.forEach((item) => item?.style.removeProperty("height"));
-    return measures;
-}
-
 /** Home's surroundings, a region rather than streets, while nothing frames the map and it has no start view. */
 const HOME_ZOOM = 9;
+
+/** A card with neither a title nor an icon has no header, and the list's order is then over the map. */
+function hasHeader(options: CardOptions): boolean {
+    return options.title !== "" || options.icon !== "";
+}
+
+/** The map's own height. On whole rows with the card's border, the header adds exactly one row, with a few pixels for the map. */
+function mapHeight(options: CardOptions): number {
+    return options.mapHeight ?? rowsHeight(options.mapRows) - BORDER_PX;
+}
+
+/** The least rows a card can be held to, counted with the list below the map, as the same rows hold it on a phone too. */
+function minimumRows(options: CardOptions): number {
+    const height = BORDER_PX + (hasHeader(options) ? HEADER_PX : 0) + MAP_MIN_PX + (options.list ? LIST_MIN_PX : 0);
+    return Math.ceil((height + 8) / 64);
+}
+
+/** How much the list's content still grows, or shrinks, before its folds have slid. */
+function slideLeft(rows: HTMLElement): number {
+    return [...rows.querySelectorAll<HTMLElement>(".unfold")].reduce((sum, fold) => {
+        const open = fold.parentElement?.classList.contains("open") ?? false;
+        return sum + (open ? (fold.querySelector<HTMLElement>(".unfold-body")?.offsetHeight ?? 0) : 0) - fold.offsetHeight;
+    }, 0);
+}
+
+/** Whether any row's details are still unfolding or folding away. */
+function folding(root: ParentNode): boolean {
+    return [...root.querySelectorAll(".unfold")].some((fold) => (fold.getAnimations?.().length ?? 0) > 0);
+}
 
 @customElement("map-feed-card")
 export class MapFeedCard extends LitElement {
@@ -223,11 +187,14 @@ export class MapFeedCard extends LitElement {
     /** The configuration as written, for the height's and the scroll indicator's options. */
     private config: CardConfig = {};
     @state() private selected: string | null = null;
+    /** The row whose details are unfolded in the list: the selected one, once its details are there. */
+    private unfolded: string | null = null;
+    private waitTimer?: ReturnType<typeof setTimeout>;
+    /** The selected row has waited long enough for its details. */
+    private waited = false;
     @state() private featured: FeedImage | null = null;
     @state() private mapError = "";
     @state() private wide = false;
-    /** On automatic rows in a sections view, the height that ends the card on a whole row; 0 when it isn't set. */
-    @state() private filled = 0;
     private frame?: number;
     /**
      * The feeds hidden with their toggles, by entity id, starting from those the configuration hides. Kept only until
@@ -238,12 +205,15 @@ export class MapFeedCard extends LitElement {
     @state() private sortKey?: string | null;
     /** The rows whose details are folding away; several, when rows are tapped one after another. */
     @state() private closing: ReadonlySet<string> = new Set();
-    /** The list under the map is too short for details to unfold in it, so they open over the card instead. */
+    /** The list under the map is too short for details to unfold in it, so they open in the sheet instead. */
     @state() private compact = false;
-    /** The list's header has no room for its title and the order's name side by side, so the order is an icon button. */
-    @state() private sortTight = false;
-    /** In a compact list, whether the selected item's details are open over the card. */
-    @state() private overlayOpen = false;
+    /** The header has no room for the count beside the whole title, which has the first claim. */
+    @state() private crowded = false;
+    @state() private narrow = false;
+    /** A row's details are unfolding or folding away. */
+    @state() private sliding = false;
+    private slideTimer?: ReturnType<typeof setTimeout>;
+    private followFrame?: number;
     /** The theme's map colours, and the theme they were read for. */
     private theme?: { key: string; colors: Record<string, string> | null };
     /** When the selection changed, so content that grows soon after is fitted, but not once the list has been scrolled away. */
@@ -267,7 +237,7 @@ export class MapFeedCard extends LitElement {
     private ageing = false;
     private resizer?: ResizeObserver;
     /** Set when something is selected, so the list scrolls its row into view once it is drawn. */
-    private fitSelected = false;
+    private followSelected = false;
     /**
      * Set when anything may have moved the selected item out of view or under the details' sheet: a tap, the item
      * moving, the sheet or the card changing size, the map starting or framing itself. The map then shows the item,
@@ -279,23 +249,6 @@ export class MapFeedCard extends LitElement {
     /** The details' sheet whose size is followed, so the item is kept clear of it as the sheet changes size. */
     private sheetElement?: HTMLElement;
     private sheetResizer?: ResizeObserver;
-    /** The rows last measured too wide for one line, so a render never drops a split. */
-    private rowMeasures?: RowMeasures;
-    /** The rows' texts may have changed since their splits were measured: the feeds, the options or the ages they show. */
-    private rowsStale = true;
-    /** The next frame measures the rows' splits, as an update or a new size asked for it. */
-    private splitDue = false;
-
-    constructor() {
-        super();
-        // The list fades while the card is held to a height.
-        new ScrollFade(
-            this,
-            () => (this.heightStyle() ? this.renderRoot.querySelectorAll<HTMLElement>(".list .rows") : []),
-            () => scrollIndicator(this.config, DEFAULT_SCROLL_INDICATOR),
-        );
-    }
-
     public static getConfigElement(): HTMLElement {
         return document.createElement("map-feed-card-editor");
     }
@@ -308,16 +261,14 @@ export class MapFeedCard extends LitElement {
 
     public setConfig(config: Record<string, unknown>): void {
         const options = parseOptions(config);
-        if (!validHeight(config as RowStepConfig)) {
-            throw invalid("height");
-        }
-        if (!validRowStep(config as RowStepConfig)) {
-            throw invalid("row_step");
-        }
-        if (!validScrollIndicator(config as ScrollIndicatorConfig)) {
-            throw invalid("scroll_indicator");
-        }
-        this.config = config as CardConfig;
+        const own = config as CardConfig;
+        const least = minimumRows(options);
+        if (!validRows(own, least)) throw invalid("rows", { min: least });
+        if (!validHeight(own, least)) throw invalid("height", { min: rowsHeight(least) });
+        if (!validListRows(own)) throw invalid("list_rows");
+        // A quoted "false" would otherwise be ignored without a word.
+        if (own.hide_scrollbar != null && typeof own.hide_scrollbar !== "boolean") throw invalid("hide_scrollbar");
+        this.config = { ...own, list_rows: own.list_rows ?? DEFAULT_MAP_LIST_ROWS };
         const previous = this.options;
         this.options = options;
         if (previous && previous.feeds.map((feed) => feed.entity).join() !== options.feeds.map((feed) => feed.entity).join()) {
@@ -333,27 +284,28 @@ export class MapFeedCard extends LitElement {
     }
 
     public getCardSize(): number {
-        const list = this.options?.list ? this.options.listHeight : 0;
-        return heightCardSize(this.config, Math.ceil(((this.options?.mapHeight ?? 300) + list) / 50) + 3, this.minimumHeight());
+        const list = this.options?.list ? listHeight(this.config) : 0;
+        return Math.ceil(((this.options ? this.ownHeight() : 0) + list) / 50);
     }
 
+    /** With no rows or height of its own the card follows its content, which the layout tab calls automatic. */
     public getGridOptions(): Record<string, unknown> {
-        return { columns: "full", min_columns: 6, rows: "auto", min_rows: gridMinRows(this.minimumHeight()) };
+        const rows = gridRows(this.config);
+        return {
+            columns: "full",
+            min_columns: 6,
+            min_rows: this.options ? minimumRows(this.options) : 1,
+            ...(rows === undefined ? {} : { rows }),
+        };
     }
 
-    /**
-     * Held to a height, the border, the title and the map with room for the details' sheet still fit, and with the list,
-     * the list's header with room for the rows to scroll under it. The list under the map is the narrow layout's, the taller
-     * of the two, and the one counted: the config doesn't say how wide a card of "full" columns is, and the same rows
-     * hold it on a phone too. A held card keeps its title and the list's header to one line, so this holds at any width.
-     */
-    private minimumHeight(): number {
-        const title = this.options?.title ? TITLE_PX : 0;
-        return BORDER_PX + title + MAP_MIN_PX + (this.options?.list ? LIST_MIN_PX : 0);
+    /** What the card needs without a list below the map: its border, its header and the map. */
+    private ownHeight(): number {
+        return BORDER_PX + (hasHeader(this.options!) ? HEADER_PX : 0) + mapHeight(this.options!);
     }
 
     private heightStyle(): string {
-        return heightStyle(this.config, this.layout, this.minimumHeight());
+        return heightStyle(this.config, this.layout);
     }
 
     public connectedCallback(): void {
@@ -362,18 +314,19 @@ export class MapFeedCard extends LitElement {
         // An item past its feed's max_age_minutes leaves the map then too, however quiet the feed.
         this.ticker = setInterval(() => {
             this.ageing = this.options?.feeds.some((feed) => feed.maxAgeMinutes !== null) ?? false;
-            if (this.options?.list) this.rowsStale = true;
             if (this.ageing || this.selected || this.options?.list) this.requestUpdate();
         }, TICK_MS);
         this.resizer = new ResizeObserver(([entry]) => {
-            this.wide = (entry?.contentRect.width ?? 0) >= WIDE_PX;
+            const width = entry?.contentRect.width ?? 0;
+            this.wide = width >= WIDE_PX;
+            this.narrow = width > 0 && width < NARROW_PX;
             // The map follows its own size (map.ts). A new size, or the details moving between the sheet and the panel, can hide the selected item.
             if (this.selected) {
                 this.revealSelected = true;
                 this.requestUpdate();
             }
             this.fitLegend();
-            this.fitSort();
+            this.fitHeader();
             this.fillRowsSoon();
         });
         this.resizer.observe(this);
@@ -387,6 +340,13 @@ export class MapFeedCard extends LitElement {
         super.disconnectedCallback();
         clearInterval(this.ticker);
         cancelAnimationFrame(this.frame ?? 0);
+        clearTimeout(this.slideTimer);
+        clearTimeout(this.waitTimer);
+        cancelAnimationFrame(this.followFrame ?? 0);
+        // A row caught halfway is done when the card comes back.
+        this.sliding = false;
+        this.closing = new Set();
+        this.waited = true;
         this.resizer?.disconnect();
         this.sheetResizer?.disconnect();
         this.sheetElement = undefined;
@@ -413,7 +373,6 @@ export class MapFeedCard extends LitElement {
     protected willUpdate(changed: PropertyValues): void {
         if (this.ageing || changed.has("hass") || changed.has("options") || changed.has("hiddenFeeds")) {
             this.view = this.buildView();
-            this.rowsStale = true;
         }
         this.ageing = false;
         // A selected item that has left the feed has nothing left to show.
@@ -421,58 +380,122 @@ export class MapFeedCard extends LitElement {
             this.selected = null;
             this.featured = null;
         }
+        const point = this.selected ? this.view?.items.get(this.selected)?.point : undefined;
+        if (point?.detailAction && this.hass) {
+            this.loader.load(point, this.hass, this.view!.items.get(this.selected!)!.feed.entity, () => {
+                this.requestUpdate();
+                this.followSoon();
+            });
+        }
+        if (this.unfolded !== this.selected && (this.waited || !point || this.loader.get(point)?.status !== "loading")) this.unfold();
+    }
+
+    /** Unfolds the selected row, and folds away the one before it in the same motion, which keeps its details until then. */
+    private unfold(): void {
+        clearTimeout(this.waitTimer);
+        if (this.unfolded) this.closing = new Set([...this.closing, this.unfolded]);
+        this.unfolded = this.selected;
+        this.followSelected = this.selected !== null;
+        this.slide();
     }
 
     protected render(): TemplateResult | typeof nothing {
         if (!this.options || !this.hass) return nothing;
         const view = this.view;
         const selected = this.selected ? view?.items.get(this.selected) : undefined;
-        if (selected?.point?.detailAction) {
-            this.loader.load(selected.point, this.hass, selected.feed.entity, () => {
-                this.requestUpdate();
-                this.fitSoon();
-            });
-        }
-        const { list, title } = this.options;
-        // Wide, the list has a header of its own beside the map, and the title moves there.
-        const titleInList = list && this.wide && title !== "";
-        const held = this.heightStyle();
+        const { list } = this.options;
+        const header = hasHeader(this.options);
+        // A selected item's details are unfolded in a list with room for them. Otherwise they are over the card, or over
+        // the side of a wide map.
+        const unfolds = list && !this.compact && selected?.feed.inList;
+        const over = selected && !unfolds ? selected : undefined;
         return html`
             <ha-card
-                class=${classMap({ wide: this.wide, "with-list": list, dark: this.dark(), held: !!held, growing: held.startsWith("max-height"), filled: !!this.filled })}
-                style="--map-height:${this.options.mapHeight}px;--list-height:${this.options.listHeight}px;${filledStyle(this.config, this.layout, this.minimumHeight(), this.filled)}"
+                class=${classMap({
+                    wide: this.wide,
+                    narrow: this.narrow,
+                    "with-list": list,
+                    dark: this.dark(),
+                    held: !!this.heightStyle(),
+                    "look-sliding": this.sliding,
+                    "no-bar": this.config.hide_scrollbar === true,
+                })}
+                style="--map-height:${mapHeight(this.options)}px;--sheet-clear:${(header ? HEADER_PX : 0) + SHEET_CLEAR_PX}px;${this.heightStyle()}"
+                @keydown=${(event: KeyboardEvent) => over && event.key === "Escape" && this.select(null)}
             >
-                ${title && !titleInList ? html`<h1 class="card-title">${title}</h1>` : nothing}
+                ${header ? this.header(view) : nothing}
                 <div class="body">
                     <div class="map-wrap">
                         <div class="map"></div>
-                        ${this.mapTop(view)} ${this.mapError ? html`<div class="map-error">${this.mapError}</div>` : nothing}
-                        ${!list && !this.wide ? this.sheet(view, selected) : nothing}
-                        ${
-                            // Without the view, so the problems the list already shows aren't shown twice.
-                            list && selected && !selected.feed.inList ? this.sheet(undefined, selected) : nothing
-                        }
+                        ${this.map || this.mapError ? nothing : html`<div class="map-text">${this.text("common.map_loading")}</div>`}
+                        ${this.mapTop()} ${this.controls(view, header)} ${this.mapBottom(view)}
+                        ${this.mapError ? html`<div class="map-text">${this.mapError}</div>` : nothing}
+                        ${over && this.wide ? this.sheet(over, "side") : nothing}
                     </div>
-                    ${
-                        list
-                            ? this.renderList(view, titleInList ? title : "")
-                            : !this.wide
-                              ? nothing
-                              : html`<div class="panel">
-                                    ${view?.problems.map((problem) => html`<div class="problem">${problem}</div>`)}
-                                    ${
-                                        selected
-                                            ? this.details(selected)
-                                            : html`<div class="hint">
-                                                  ${view?.items.size ? this.text("common.select_hint") : this.nothingText()}
-                                              </div>`
-                                    }
-                                </div>`
-                    }
+                    ${list ? this.renderList(view) : nothing}
                 </div>
-                ${this.compact && this.overlayOpen && selected ? this.overlay(selected) : nothing}
+                ${over && !this.wide ? this.sheet(over, "sheet") : nothing}
             </ha-card>
         `;
+    }
+
+    /** The title with its icon, how many items there are, and the list's order. */
+    private header(view: View | undefined): TemplateResult {
+        const { title, icon, list } = this.options!;
+        return html`<div class="look-header header">
+            ${icon ? html`<span class="look-disc"><ha-icon .icon=${icon}></ha-icon></span>` : nothing}
+            <span class="look-title" title=${title}>${title}</span>
+            ${this.crowded ? nothing : html`<span class="count">${this.countText(view)}</span>`} ${list ? this.order(view) : nothing}
+        </div>`;
+    }
+
+    /** How many items there are, with a list those of the feeds in it. */
+    private countText(view: View | undefined): string {
+        const items = [...(view?.items.values() ?? [])].filter((entry) => !this.options!.list || entry.feed.inList);
+        return countText(items.length, view?.lists ?? [], (key, values) => this.text(key, values));
+    }
+
+    /** The map's buttons, and above them the list's order on a card with no header to hold it. */
+    private controls(view: View | undefined, header: boolean): TemplateResult {
+        const order = this.options!.list && !header ? this.order(view) : nothing;
+        const button = (icon: string, label: string, by: 1 | -1) =>
+            html`<button class="round" title=${label} aria-label=${label} @click=${() => this.map?.zoom(by)}>
+                <ha-icon icon=${icon}></ha-icon>
+            </button>`;
+        return html`<div class="controls">
+            ${order === nothing ? nothing : html`<div class="plate">${order}</div>`}
+            <div class="plate">
+                ${button("mdi:plus", this.text("controls.zoom_in"), 1)} ${button("mdi:minus", this.text("controls.zoom_out"), -1)}
+            </div>
+        </div>`;
+    }
+
+    /**
+     * The list's order, a round button with a native select over it unseen, so a tap opens the system's own menu and
+     * keyboards and screen readers get a real select. Nothing while the feeds offer no choice.
+     */
+    private order(view: View | undefined): TemplateResult | typeof nothing {
+        const { options, key } = this.sorting(view);
+        if (options.length < 2) return nothing;
+        const label = options.find((option) => option.key === key)?.label ?? "";
+        return html`<label class="round sort" title=${`${this.text("list.sort")}: ${label}`}>
+            <select
+                aria-label=${this.text("list.sort")}
+                @change=${(event: Event) => (this.sortKey = (event.target as HTMLSelectElement).value)}
+            >
+                ${options.map((option) => html`<option value=${option.key} ?selected=${option.key === key}>${option.label}</option>`)}
+            </select>
+            <ha-icon icon="mdi:sort-variant"></ha-icon>
+        </label>`;
+    }
+
+    /** The orders the feeds offer, and the one in use. */
+    private sorting(view: View | undefined): { options: SortOption[]; key: string | null } {
+        const lists = view?.lists ?? [];
+        const options = sortOptions(lists);
+        // An order chosen from a feed that has since been hidden isn't offered while it is, and comes back with the feed.
+        const chosen = this.sortKey !== undefined && options.some((option) => option.key === this.sortKey);
+        return { options, key: chosen ? this.sortKey! : startingSort(this.options!.sort, lists) };
     }
 
     private nothingText(): string {
@@ -484,22 +507,26 @@ export class MapFeedCard extends LitElement {
         return !!this.options?.toggles && this.options.feeds.every((feed) => this.hiddenFeeds.has(feed.entity));
     }
 
-    /**
-     * Narrow and without the list, the details go in a sheet over the bottom of the map, so the card keeps its size;
-     * with nothing selected, a note on the map says what to do, or what is wrong with a feed. With the list, an item of
-     * a feed kept out of it has no row to open, so its details go in the sheet too.
-     */
-    private sheet(view: View | undefined, selected: ViewItem | undefined): TemplateResult {
-        const problems = view?.problems.map((problem) => html`<div class="problem">${problem}</div>`);
-        if (!selected) {
-            return html`<div class="map-note">
-                ${problems}${view?.items.size ? html`<div class="hint">${this.text("common.select_hint")}</div>` : nothing}
-                ${!view?.items.size && !view?.problems.length ? html`<div class="hint">${this.nothingText()}</div>` : nothing}
-            </div>`;
-        }
-        return html`<div class="sheet">
-            <button class="sheet-close" @click=${() => this.select(null)} aria-label=${this.text("common.close_details")}>×</button>
-            ${problems}${this.details(selected)}
+    /** What is wrong with a feed, or that there is nothing to show, and under it the legend, over the map's bottom left corner. */
+    private mapBottom(view: View | undefined): TemplateResult | typeof nothing {
+        // With the list, it says what is wrong.
+        const problems = this.options!.list ? [] : (view?.problems ?? []);
+        const empty = !this.options!.list && !view?.items.size && !view?.problems.length;
+        const legend = this.options!.legend && view?.legend.length;
+        if (!problems.length && !empty && !legend) return nothing;
+        return html`<div class="map-bottom">
+            ${problems.map((problem) => html`<div class="note problem">${problem}</div>`)}
+            ${empty ? html`<div class="note hint">${this.nothingText()}</div>` : nothing} ${legend ? this.legend(view.legend) : nothing}
+        </div>`;
+    }
+
+    /** The selected item's details from the card's bottom, over the list too, or in a panel over the side of a wide map. */
+    private sheet(selected: ViewItem, place: "sheet" | "side"): TemplateResult {
+        return html`<div class="over ${place}" role="region" aria-label=${selected.item.name}>
+            <button class="round close" @click=${() => this.select(null)} aria-label=${this.text("common.close_details")}>
+                <ha-icon icon="mdi:close"></ha-icon>
+            </button>
+            ${this.details(selected)}
         </div>`;
     }
 
@@ -515,111 +542,65 @@ export class MapFeedCard extends LitElement {
             onImage: (image) => {
                 this.featured = image;
                 // The picture opens at the top of the details, so they are scrolled there to show it.
-                if (image) this.renderRoot.querySelector(".sheet, .panel, .overlay-body")?.scrollTo({ top: 0 });
+                if (image) this.renderRoot.querySelector(".over")?.scrollTo({ top: 0 });
             },
             text: (key, values) => this.text(key, values),
         });
     }
 
-    private renderList(view: View | undefined, title: string): TemplateResult {
-        const lists = view?.lists ?? [];
-        const options = sortOptions(lists);
-        // An order chosen from a feed that has since been hidden isn't offered while it is, and comes back with the feed.
-        const chosen = this.sortKey !== undefined && options.some((option) => option.key === this.sortKey);
-        const key = chosen ? this.sortKey! : startingSort(this.options!.sort, lists);
+    private renderList(view: View | undefined): TemplateResult {
         const entries = sortRows(
             [...(view?.items ?? [])].filter(([, entry]) => entry.feed.inList).map(([itemKey, entry]) => ({ ...entry, key: itemKey })),
-            key,
+            this.sorting(view).key,
             this.language(),
         );
-        const number = countText(entries.length, lists, (key, values) => this.text(key, values));
-        // A single feed says what the items are, by its sensor's name.
-        const feeds = this.options!.feeds;
-        const name = feeds.length === 1 ? entityName(this.hass, this.hass?.states[feeds[0]!.entity]) : "";
-        const count = name ? `${name} · ${number}` : number;
-        return html`<div class="list">
-            <div class=${classMap({ "list-head": true, tight: this.sortTight })}>
-                ${title ? html`<h1 class="list-title">${title}</h1>` : html`<span class="count">${count}</span>`}
-                ${
-                    options.length > 1
-                        ? html`<label
-                              class="sort"
-                              title=${`${this.text("list.sort")}: ${options.find((option) => option.key === key)?.label ?? ""}`}
-                          >
-                              <select
-                                  aria-label=${this.text("list.sort")}
-                                  @change=${(event: Event) => (this.sortKey = (event.target as HTMLSelectElement).value)}
-                              >
-                                  ${options.map((option) => html`<option value=${option.key} ?selected=${option.key === key}>${option.label}</option>`)}
-                              </select>
-                              <span class="sort-label" aria-hidden="true"
-                                  >${options.find((option) => option.key === key)?.label ?? ""}</span
-                              >
-                              <svg class="sort-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
-                              <svg class="sort-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"></path></svg>
-                          </label>`
-                        : nothing
-                }
-            </div>
+        return html`<div
+            class="list look-scroll"
+            @wheel=${{ handleEvent: this.letGo, passive: true }}
+            @touchmove=${{ handleEvent: this.letGo, passive: true }}
+        >
             <div class="rows">
                 ${view?.problems.map((problem) => html`<div class="problem">${problem}</div>`)}
-                ${feeds.length === 0 || this.allHidden() ? html`<div class="hint">${this.nothingText()}</div>` : nothing}
+                ${entries.length || view?.problems.length ? nothing : html`<div class="hint">${this.nothingText()}</div>`}
                 ${entries.map((entry) => this.listItem(entry))}
             </div>
         </div>`;
     }
 
-    /**
-     * Whether the header's title and the order's pill fit side by side, by their texts' widths, so the answer doesn't
-     * depend on which of the two the header shows now.
-     */
-    private fitSort(): void {
-        const head = this.renderRoot.querySelector<HTMLElement>(".list-head");
-        const title = head?.querySelector<HTMLElement>(".list-title, .count");
-        const sort = head?.querySelector<HTMLElement>(".sort");
-        if (!head || !title || !sort) return;
-        const style = getComputedStyle(head);
-        const room = head.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-        const name = sort.querySelector(".sort-label")?.textContent ?? "";
-        const needed =
-            textWidth(title.textContent?.trim() ?? "", getComputedStyle(title).font) +
-            parseFloat(style.columnGap) +
-            SORT_CHROME_PX +
-            textWidth(name.trim(), getComputedStyle(sort).font);
-        this.sortTight = needed > room;
+    /** Whether the count fits beside the whole title, by their texts' widths, so the answer doesn't depend on which is drawn. */
+    private fitHeader(): void {
+        const title = this.renderRoot.querySelector<HTMLElement>(".look-title");
+        const header = title?.parentElement;
+        if (!title || !header?.clientWidth) return;
+        const style = getComputedStyle(header);
+        const gap = parseFloat(style.columnGap) || 0;
+        const others = [...header.children].filter((part) => part !== title && !part.classList.contains("count"));
+        const room =
+            header.clientWidth -
+            (parseFloat(style.paddingLeft) || 0) -
+            (parseFloat(style.paddingRight) || 0) -
+            others.reduce((sum, part) => sum + (part as HTMLElement).offsetWidth + gap, 0);
+        const count = textWidth(this.countText(this.view), `12px ${getComputedStyle(title).fontFamily}`) + COUNT_PADDING_PX + gap;
+        this.crowded = textWidth(title.textContent?.trim() ?? "", getComputedStyle(title).font) + count > room;
     }
 
     /**
      * A row, and under it its details, which unfold when the row is selected and fold away when it no longer is. The
      * row itself stays as it is, so nothing in the list moves but the details. In a compact list the selected row only
-     * shows it is selected, with a button beside it that opens its details over the card.
+     * shows it is selected, as its details are in the sheet.
      */
     private listItem(entry: ViewItem & { key: string }): TemplateResult {
         const picked = entry.key === this.selected;
-        const open = picked && !this.compact;
+        const open = entry.key === this.unfolded && !this.compact;
         const shown = open || (!this.compact && this.closing.has(entry.key));
         const row = rowOf(entry.item, entry.point, (key, values) => this.text(key, values));
         return html`<div class="item ${open ? "open" : picked ? "picked" : ""}" data-key=${entry.key} style="--item-color:${entry.color}">
-            <div class="item-line">
-                ${this.row(entry, row, open)}
-                ${
-                    picked && this.compact
-                        ? html`<button
-                              class="details-button"
-                              @click=${() => this.openOverlay()}
-                              aria-label=${this.text("list.show_details")}
-                              title=${this.text("list.show_details")}
-                          >
-                              <ha-icon icon="mdi:information-outline"></ha-icon>
-                          </button>`
-                        : nothing
-                }
-            </div>
-            <div class="unfold" @transitionend=${(event: TransitionEvent) => open && event.target === event.currentTarget && this.fitRow()}>
+            ${this.row(entry, row, open)}
+            <div class="unfold">
                 <div class="unfold-inner">
                     ${
                         shown
-                            ? html`<div class="unfold-body" @load=${{ handleEvent: () => open && this.fitSoon(), capture: true }}>
+                            ? html`<div class="unfold-body" @load=${{ handleEvent: () => open && this.followSoon(), capture: true }}>
                                   ${this.details(entry, row)}
                               </div>`
                             : nothing
@@ -632,45 +613,41 @@ export class MapFeedCard extends LitElement {
     private row(entry: ViewItem & { key: string }, row: Row, open: boolean): TemplateResult {
         const valueStyle = row.valueIsDelay ? `color:color-mix(in srgb, ${entry.color} 70%, var(--primary-text-color))` : "";
         return html`<button
-            class="row ${this.rowMeasures?.splits.get(entry.key) ?? ""}"
+            class="row"
             aria-expanded=${this.compact ? nothing : open ? "true" : "false"}
             aria-pressed=${this.compact ? (entry.key === this.selected ? "true" : "false") : nothing}
             @click=${() => this.select(entry.key === this.selected ? null : entry.key)}
         >
             ${
                 entry.point?.badge
-                    ? html`<span class="chip" style="background:${entry.color};color:${textOn(entry.color)}">${entry.point.badge}</span>`
+                    ? html`<span class="chip" style="background:${entry.color};color:${textOn(entry.color)}"
+                          >${feedText(entry.point.badge)}</span
+                      >`
                     : html`<span class="dot" style="background:${entry.color};opacity:${entry.item.opacity}"></span>`
             }
             <span class="row-text">
-                <span class="row-title">${row.title}</span>
-                ${row.text ? html`<span class="row-sub">${row.text}</span>` : nothing}
+                <span class="row-title" title=${row.title}>${feedText(row.title)}</span>
+                ${row.text ? html`<span class="row-sub" title=${row.text}>${feedText(row.text)}</span>` : nothing}
             </span>
             ${
                 row.tag || row.value
                     ? html`<span class="row-side">
                           ${row.tag ? tagOf(row.tag, entry.color) : nothing}
-                          ${row.value ? html`<span class="row-value" style=${valueStyle}>${row.value}</span>` : nothing}
+                          ${row.value ? html`<span class="row-value" style=${valueStyle}>${feedText(row.value)}</span>` : nothing}
                       </span>`
                     : nothing
             }
+            <span class="chevron"><ha-icon icon="mdi:chevron-right"></ha-icon></span>
         </button>`;
     }
 
-    protected updated(changed: PropertyValues): void {
+    protected updated(): void {
         this.fitLegend();
-        this.fitSort();
-        // The rows are measured when their texts or their room may have changed, not on every update: a selection alone
-        // changes neither, and measuring a long list takes longer than the fold it would run in. In a compact list the
-        // selected row gives room to its details button.
-        const rowsChanged = this.rowsStale || changed.has("wide") || changed.has("compact") || (this.compact && changed.has("selected"));
-        this.rowsStale = false;
-        // At once, so a new row is never drawn unmeasured, and again on the frame, as a change of size comes there.
-        if (rowsChanged) this.splitRows();
-        this.fillRowsSoon(rowsChanged);
-        if (this.fitSelected) {
-            this.fitSelected = false;
-            this.fitRow();
+        this.fitHeader();
+        this.fillRowsSoon();
+        if (this.followSelected) {
+            this.followSelected = false;
+            this.followRow();
         }
         // A map that failed isn't tried again on every update of a feed, only when the card is connected again.
         if (!this.map && !this.mapStarting && !this.mapError && this.mapElement && this.hass && this.options) void this.startMap();
@@ -702,127 +679,104 @@ export class MapFeedCard extends LitElement {
         if (this.revealSelected) {
             this.revealSelected = false;
             this.shownAt = at;
-            const covered = this.sheetElement?.offsetHeight ?? 0;
+            const [covered, beside] = this.sheetCovers();
             // A line or area of its own has no point, and is shown by its bounds.
             const bounds = selected && !position ? boundsOf(shapePositions(selected.item as FeedShape)) : null;
-            if (position) this.map.reveal([position.lon, position.lat], covered);
-            else if (bounds) this.map.revealShape(bounds, covered);
+            if (position) this.map.reveal([position.lon, position.lat], covered, beside);
+            else if (bounds) this.map.revealShape(bounds, covered, beside);
         }
     }
 
-    private fillRowsSoon(split = true): void {
-        // A frame put off by a newer one still owes its measuring.
-        this.splitDue ||= split;
+    /** How much of the map the details are over, from its bottom and from its side. The sheet starts from the list's bottom. */
+    private sheetCovers(): [number, number] {
+        const sheet = this.sheetElement;
+        if (!sheet) return [0, 0];
+        if (this.wide) return [0, sheet.offsetWidth];
+        const list = this.renderRoot.querySelector<HTMLElement>(".list");
+        return [Math.max(0, sheet.offsetHeight - (list ? list.offsetHeight + LIST_END_PX : 0)), 0];
+    }
+
+    private fillRowsSoon(): void {
         cancelAnimationFrame(this.frame ?? 0);
         this.frame = requestAnimationFrame(() => {
-            if (this.splitDue) this.splitRows();
-            this.splitDue = false;
+            markBar(this, this.renderRoot.querySelector<HTMLElement>(".list"));
             this.measureList();
             this.fillRows();
         });
     }
 
-    /** A hidden card measures nothing and keeps its splits until it is shown, as its size changes then. */
-    private splitRows(): void {
-        const card = this.renderRoot.querySelector<HTMLElement>("ha-card");
-        if (card?.clientWidth) this.rowMeasures = splitRows(card, this.rowMeasures);
-    }
-
     /**
      * Whether the list under the map has room for details to unfold in it. Held to a height, the list's room is its own
-     * height, which the card's height gives it and its rows don't change; otherwise it grows with its rows up to
-     * `list_height`, which is its room. A list beside the map is the card's whole height, so details always unfold there.
-     * A hidden card measures nothing.
+     * height, which its rows don't change. Otherwise it grows with its rows up to `list_rows`, which is its room. A list
+     * beside the map is as tall as the map, and details always unfold there. A hidden card measures nothing.
      */
     private measureList(): void {
         const list = this.renderRoot.querySelector<HTMLElement>(".list");
-        if (!list || !this.options?.list || this.wide) {
-            this.setCompact(false);
+        if (!list || this.wide) {
+            this.compact = false;
             return;
         }
         if (!list.clientWidth) return;
-        const room = this.heightStyle() ? list.getBoundingClientRect().height : this.options.listHeight;
-        this.setCompact(room < DETAILS_IN_LIST_MIN_PX);
+        const room = this.heightStyle() ? list.offsetHeight + LIST_END_PX : listHeight(this.config);
+        this.compact = room < DETAILS_IN_LIST_MIN_PX;
     }
 
-    /** Switching, an item whose details are open keeps them open in their new place: unfolded, or over the card. */
-    private setCompact(compact: boolean): void {
-        if (compact === this.compact) return;
-        this.compact = compact;
-        this.overlayOpen = compact && this.selected !== null;
-    }
-
-    private openOverlay(): void {
-        this.overlayOpen = true;
-        void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>(".overlay-close")?.focus());
-    }
-
-    /** Closed, the focus goes back to the button that opened the details. */
-    private closeOverlay(): void {
-        this.overlayOpen = false;
-        void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>(".item.picked .details-button")?.focus());
-    }
-
-    /** An item's details over the whole card, from a compact list's button: its title, a close button and the details. */
-    private overlay(selected: ViewItem): TemplateResult {
-        const row = rowOf(selected.item, selected.point, (key, values) => this.text(key, values));
-        return html`<div
-            class="overlay"
-            role="dialog"
-            aria-modal="true"
-            aria-label=${row.title}
-            @keydown=${(event: KeyboardEvent) => event.key === "Escape" && this.closeOverlay()}
-        >
-            <div class="overlay-head">
-                <span class="overlay-title">${row.title}</span>
-                <button
-                    class="sheet-close overlay-close"
-                    @click=${() => this.closeOverlay()}
-                    aria-label=${this.text("common.close_details")}
-                >
-                    ×
-                </button>
-            </div>
-            <div class="overlay-body">${this.details(selected, row)}</div>
-        </div>`;
+    /** A row's details set sliding, until they have slid. */
+    private slide(): void {
+        this.sliding = true;
+        clearTimeout(this.slideTimer);
+        // A little after the fold has ended, which is later on a busy page, so the details aren't dropped while they still show.
+        this.slideTimer = setTimeout(() => {
+            if (folding(this.renderRoot)) {
+                this.slide();
+                return;
+            }
+            this.closing = new Set();
+            this.sliding = false;
+        }, UNFOLD_MS + 100);
     }
 
     /**
-     * On automatic rows in a sections view, the card takes the whole rows its content needs, or the half rows with
-     * `row_step: half`, so the cards under it stay on the rows, up to the limit of a card that grows up to one. The map takes the height added, beside the list too, so what it has grown past its own height is left
-     * out of the measure, or a card whose list below the map gets shorter would keep the rows it no longer needs.
+     * Following its content, the card ends on a whole row in a sections view, so the cards under it stay on the rows. What
+     * that leaves over goes to a list that scrolls, and otherwise to the map. The height is the one the card comes to once
+     * its folds have slid, so the card slides there with them.
      */
     private fillRows(): void {
         const card = this.renderRoot.querySelector<HTMLElement>("ha-card");
-        const grown = this.renderRoot.querySelector<HTMLElement>(this.wide ? ".body" : ".map-wrap");
-        const limit = fillLimit(this.config, this.layout, this.minimumHeight());
-        if (!card || !grown || !card.clientWidth || !this.options || !limit) {
-            if (this.filled) this.filled = 0;
-            return;
+        if (!card || !this.options) return;
+        const list = card.querySelector<HTMLElement>(".list");
+        // Beside the map, the list is as tall as the map.
+        const below = list && !this.wide ? list : null;
+        const held = this.heightStyle() !== "";
+        const most = listHeight(this.config);
+        let least = 0;
+        let tall = most;
+        if (!held && below) {
+            if (!below.clientWidth) return;
+            const rows = below.querySelector<HTMLElement>(".rows")!;
+            const content = rows.offsetHeight + slideLeft(rows) + LIST_END_PX;
+            const fill = filledHeights(this.ownHeight(), content, most);
+            if (this.layout === "grid") {
+                least = fill.card;
+                tall = fill.list ?? most;
+            }
+        } else if (!held && this.layout === "grid") {
+            least = wholeRows(this.ownHeight());
         }
-        // Drawn heights unscaled, as the map's own height is the layout's.
-        const scale = drawnScale(card);
-        const content =
-            card.getBoundingClientRect().height / scale -
-            Math.max(0, grown.getBoundingClientRect().height / scale - this.options.mapHeight);
-        const filled = filledHeight(content, this.config, limit);
-        if (filled !== this.filled) this.filled = filled;
+        card.style.minHeight = least ? `${least}px` : "";
+        if (list) list.style.maxHeight = held || !below ? "" : `${tall - LIST_END_PX}px`;
     }
 
-    /** How far the legend and the note over the map reach into it, so a fit keeps the items at its edges clear of them. */
+    /** How far the toggles and the legend over the map reach into it, so a fit keeps the items at its edges clear of them. */
     private covered(): Covered {
-        const wrap = this.renderRoot.querySelector<HTMLElement>(".map-wrap");
-        const legend = this.renderRoot.querySelector<HTMLElement>(".map-wrap > .map-top");
-        const note = this.renderRoot.querySelector<HTMLElement>(".map-wrap > .map-note");
-        return {
-            top: legend ? legend.offsetTop + legend.offsetHeight : 0,
-            bottom: wrap && note ? wrap.clientHeight - note.offsetTop : 0,
-        };
+        const height = (part: string) => this.renderRoot.querySelector<HTMLElement>(part)?.offsetHeight ?? 0;
+        const [top, bottom] = [height(".map-top"), height(".map-bottom")];
+        return { top: top && top + MAP_EDGE_PX, bottom: bottom && bottom + MAP_EDGE_PX };
     }
 
     /** Follows the details' sheet's size, which changes as its pictures load, so the item is kept clear of it. */
     private followSheet(): void {
-        const sheet = this.renderRoot.querySelector<HTMLElement>(".sheet") ?? undefined;
+        const sheet = this.renderRoot.querySelector<HTMLElement>(".over") ?? undefined;
         if (sheet === this.sheetElement) return;
         if (this.sheetElement) this.sheetResizer?.unobserve(this.sheetElement);
         this.sheetElement = sheet;
@@ -843,8 +797,7 @@ export class MapFeedCard extends LitElement {
             "CooperativeGesturesHandler.WindowsHelpText": this.text("gestures.windows"),
             "CooperativeGesturesHandler.MacHelpText": this.text("gestures.mac"),
             "CooperativeGesturesHandler.MobileHelpText": this.text("gestures.mobile"),
-            "NavigationControl.ZoomIn": this.text("controls.zoom_in"),
-            "NavigationControl.ZoomOut": this.text("controls.zoom_out"),
+            "AttributionControl.ToggleAttribution": this.text("controls.attribution"),
         };
         const map = new FeedMap(
             this.mapElement!,
@@ -880,66 +833,68 @@ export class MapFeedCard extends LitElement {
             if (key !== null) {
                 this.map?.tapped();
                 this.revealSelected = true;
-                this.fitSelected = true;
+                this.followSelected = true;
                 this.requestUpdate();
             }
             return;
         }
-        // The row being closed keeps its details until they have folded away.
-        const previous = this.selected;
-        if (previous) {
-            this.closing = new Set([...this.closing, previous]);
-            setTimeout(() => {
-                const closing = new Set(this.closing);
-                closing.delete(previous);
-                this.closing = closing;
-                // A little after the fold has ended, so a late frame doesn't drop the details while they still show.
-            }, UNFOLD_MS + 100);
-        }
+        clearTimeout(this.waitTimer);
+        this.waited = false;
+        this.waitTimer = setTimeout(() => {
+            this.waited = true;
+            this.requestUpdate();
+        }, ROWS_WAIT_MS);
+        const point = key === null ? undefined : this.view?.items.get(key)?.point;
+        if (point) this.loader.retry(point);
         this.selectedAt = Date.now();
         this.selected = key;
-        this.overlayOpen = false;
         this.featured = null;
         this.revealSelected = key !== null;
         this.map?.tapped();
-        this.renderRoot.querySelector(".panel")?.scrollTo({ top: 0 });
-        this.renderRoot.querySelector(".sheet")?.scrollTo({ top: 0 });
-        this.fitSelected = key !== null;
+        this.renderRoot.querySelector(".over")?.scrollTo({ top: 0 });
     }
 
     /**
-     * Scrolls the list, and only the list, as little as it takes for the selected row to fit unfolded, or to its top
-     * when it can't fit. It scrolls while the row unfolds, so the row's size is worked out from what it will be: the
-     * row and its details in full, and a row above it that is folding away at the same time as already gone. The
-     * browser stops a scroll at the end of the list as it is when the scroll starts, before the row has grown, so it
-     * is called again once the row has unfolded.
+     * Keeps the selected row in view while it unfolds, as one motion with the fold: the row stays where it was tapped,
+     * whatever folds away above it, and moves up only as its growing details would run past the list's bottom, or to the
+     * list's top when they can't fit. A row tapped on the map may be out of view, and the list slides to it meanwhile.
      */
-    private fitRow(): void {
-        const rows = this.renderRoot.querySelector<HTMLElement>(".rows");
-        const find = (key: string | null) => (key ? rows?.querySelector<HTMLElement>(`.item[data-key="${CSS.escape(key)}"]`) : null);
-        const item = find(this.selected);
+    private followRow(): void {
+        cancelAnimationFrame(this.followFrame ?? 0);
+        const rows = this.renderRoot.querySelector<HTMLElement>(".list");
+        const item = this.selected ? rows?.querySelector<HTMLElement>(`.item[data-key="${CSS.escape(this.selected)}"]`) : null;
         if (!rows || !item) return;
-        const view = rows.getBoundingClientRect();
-        const box = item.getBoundingClientRect();
-        let shrinks = 0;
-        for (const key of this.closing) {
-            const closing = find(key);
-            if (key !== this.selected && closing && closing.getBoundingClientRect().top < box.top) {
-                shrinks += closing.querySelector(".unfold")!.getBoundingClientRect().height;
-            }
-        }
-        const top = box.top - shrinks;
-        const height = item.querySelector(".row")!.getBoundingClientRect().height + (item.querySelector(".unfold-body")?.scrollHeight ?? 0);
-        let by = 0;
-        if (top + height > view.bottom) by = top + height - view.bottom;
-        if (top - by < view.top) by = top - view.top;
-        if (Math.abs(by) >= 1) rows.scrollBy({ top: by, behavior: "smooth" });
+        const from = item.getBoundingClientRect().top;
+        const goal = (box: DOMRect) => {
+            const view = rows.getBoundingClientRect();
+            // At the top, the rule above the row is out of view.
+            return Math.max(view.top - 1, Math.min(from, view.bottom - box.height));
+        };
+        const away = from - goal(item.getBoundingClientRect());
+        const time = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : UNFOLD_MS;
+        const start = performance.now();
+        const step = () => {
+            const passed = performance.now() - start;
+            const left = passed < time ? (1 - passed / time) ** 3 : 0;
+            const box = item.getBoundingClientRect();
+            const by = box.top - goal(box) - away * left;
+            if (Math.abs(by) >= 0.5) rows.scrollTop += by;
+            // On a busy page the fold starts late, and it is followed to its end.
+            if (passed < time + 100 || folding(item)) this.followFrame = requestAnimationFrame(step);
+        };
+        step();
     }
 
-    /** Fits the selected row again when its content grows soon after it was opened: rows loaded, a picture in. */
-    private fitSoon(): void {
+    /** A list scrolled by hand is no longer moved for the row opened in it. */
+    private readonly letGo = (): void => {
+        cancelAnimationFrame(this.followFrame ?? 0);
+        this.selectedAt = 0;
+    };
+
+    /** Follows the selected row again when its content grows soon after it was opened: rows loaded, a picture in. */
+    private followSoon(): void {
         if (Date.now() - this.selectedAt > FIT_GROWTH_MS) return;
-        void this.updateComplete.then(() => this.fitRow());
+        void this.updateComplete.then(() => this.followRow());
     }
 
     private buildView(): View {
@@ -1073,30 +1028,24 @@ export class MapFeedCard extends LitElement {
         ];
     }
 
-    /**
-     * What sits over the map's top left corner: the feeds' toggles, and under them the legend. The toggles come first, so
-     * the one just tapped stays under the finger while the legend changes.
-     */
-    private mapTop(view: View | undefined): TemplateResult | typeof nothing {
-        const toggles = this.options!.toggles;
-        const legend = this.options!.legend && view?.legend.length;
-        if (!toggles && !legend) return nothing;
-        return html`<div class="map-top">${toggles ? this.toggles() : nothing}${legend ? this.legend(view!.legend) : nothing}</div>`;
+    /** The feeds' toggles, over the map's top left corner. */
+    private mapTop(): TemplateResult | typeof nothing {
+        return this.options!.toggles ? html`<div class="map-top">${this.toggles()}</div>` : nothing;
     }
 
     private toggles(): TemplateResult {
-        return html`<div class="toggles" role="group" aria-label=${this.text("toggles.label")}>
+        return html`<div class="look-pills toggles" role="group" aria-label=${this.text("toggles.label")}>
             ${this.options!.feeds.map((feed) => {
                 const shown = !this.hiddenFeeds.has(feed.entity);
                 const name = feed.name ?? (entityName(this.hass, this.hass?.states[feed.entity]) || feed.entity);
                 // A long name is cut short on a narrow map; the tooltip has it in full.
                 return html`<button
-                    class=${classMap({ toggle: true, off: !shown })}
+                    class=${classMap({ "look-pill": true, toggle: true, on: shown })}
                     aria-pressed=${shown ? "true" : "false"}
                     title=${`${name}\n${this.text(shown ? "toggles.hide" : "toggles.show")}`}
                     @click=${() => this.toggleFeed(feed.entity)}
                 >
-                    <i></i><span>${name}</span>
+                    ${name}
                 </button>`;
             })}
         </div>`;
@@ -1139,7 +1088,7 @@ export class MapFeedCard extends LitElement {
         }
         if (lines.size < 2) return;
         const widest = Math.max(...[...lines.values()].map((line) => line.right - line.left));
-        legend.style.width = `${Math.ceil(widest)}px`;
+        legend.style.width = `${Math.ceil(widest) + 2 * LEGEND_PADDING_PX}px`;
     }
 
     private problem(entity: string, status: "missing" | "unavailable" | "not_a_feed" | "unsupported_version"): string {
@@ -1179,7 +1128,9 @@ export class MapFeedCard extends LitElement {
 
     static styles = [
         unsafeCSS(maplibreCss),
-        fadeStyles,
+        lookHeader,
+        lookScroll,
+        lookPills,
         css`
             /* As tall as a sections view's grid rows make its cell, which a card held by them fills. */
             :host {
@@ -1187,263 +1138,252 @@ export class MapFeedCard extends LitElement {
                 height: 100%;
             }
             ha-card {
-                /* ha-card's own transition covers every property, so a change in the rows filled would animate. */
+                /* ha-card's own transition covers every property, so every change in the card's size would animate. */
                 transition: none;
                 position: relative;
                 height: 100%;
+                box-sizing: border-box;
                 overflow: hidden;
                 display: flex;
                 flex-direction: column;
-                container: card / inline-size;
+                --look-pad: 16px;
+                --plate: color-mix(in srgb, var(--card-background-color, #fff) 85%, transparent);
+                --tint: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
                 --silhouette-edge: #1c1c1c;
             }
             ha-card.dark {
                 --silhouette-edge: #e8e8e8;
             }
-            .card-title {
-                margin: 0;
-                padding: 12px 16px 8px;
-                font-size: 20px;
-                font-weight: 400;
-                line-height: 28px;
-                color: var(--ha-card-header-color, var(--primary-text-color));
+            ha-card.narrow {
+                --look-pad: 12px;
             }
+            ha-card.look-sliding {
+                transition: min-height var(--ha-animation-duration-normal, 250ms) ease;
+            }
+            .header {
+                padding: 16px var(--look-pad) 12px;
+            }
+            .count {
+                flex: none;
+                padding: 0 8px;
+                border-radius: 999px;
+                font-size: 12px;
+                line-height: 18px;
+                white-space: nowrap;
+                color: var(--secondary-text-color);
+                background: var(--tint);
+            }
+
+            /* The map has its own height and takes what a whole row leaves over, the list under it is as tall as its rows up
+               to its greatest height, and both are as tall side by side. */
             .body {
                 display: flex;
                 flex-direction: column;
-                flex: 1 1 auto;
+                flex: 1 0 auto;
                 min-height: 0;
             }
             .map-wrap {
                 position: relative;
-                height: var(--map-height);
-                flex: none;
+                flex: 1 0 var(--map-height);
+                min-height: 0;
+                min-width: 0;
+                overflow: hidden;
             }
+            .list {
+                flex: none;
+                min-width: 0;
+                /* The rows' lit areas and focus rings reach 6 px past their texts, and the scroller clips them. */
+                margin-inline-start: calc(var(--look-pad) - 6px);
+                padding-inline-start: 6px;
+                margin-inline-end: calc(var(--look-pad) - var(--look-before-bar) - var(--look-bar, 0px));
+                margin-bottom: ${LIST_END_PX}px;
+            }
+            /* The card moves the list itself then, and the browser would too. */
+            .look-sliding .list {
+                overflow-anchor: none;
+            }
+            .rows {
+                display: flow-root;
+                padding-top: 4px;
+            }
+            /* The bar spans the rows' texts: under the rows' 4 px and a row's own 6 px, and a row's 6 px short of the end. */
+            .list::-webkit-scrollbar-track {
+                margin-block: 10px 6px;
+            }
+            .wide .body {
+                flex: 1 0 var(--map-height);
+                flex-direction: row;
+            }
+            .wide .map-wrap {
+                flex: 3 1 0;
+            }
+            /* Beside the map, the first row's text starts level with the map's top, so the list reaches up into the header's
+               padding by what the row has above its capitals. Without a header the map's top is the card's. */
+            .wide .list {
+                flex: 2 1 0;
+                min-height: 0;
+                margin-top: ${LIST_END_PX}px;
+            }
+            .wide .header + .body > .list {
+                margin-top: -11px;
+            }
+            .wide .rows {
+                padding-top: 0;
+            }
+            .wide .list::-webkit-scrollbar-track {
+                margin-top: 6px;
+            }
+            .wide .header + .body > .list::-webkit-scrollbar-track {
+                margin-top: 11px;
+            }
+            /* Held to a height, the map takes what is left. With the list under it the list does, and gives way first, down
+               to its least, and only then the map. */
+            .held .body {
+                flex: 1 1 0;
+            }
+            .held:not(.wide) .map-wrap {
+                flex: 1 1 var(--map-height);
+            }
+            .held.with-list:not(.wide) .map-wrap {
+                flex: 0 1 var(--map-height);
+                min-height: ${MAP_MIN_PX}px;
+            }
+            .held.with-list:not(.wide) .list {
+                flex: 1 1 0;
+                min-height: ${LIST_MIN_PX - LIST_END_PX}px;
+            }
+            .no-bar .look-scroll::-webkit-scrollbar-thumb {
+                background: transparent;
+            }
+            @supports not selector(::-webkit-scrollbar) {
+                .no-bar .look-scroll {
+                    scrollbar-color: transparent transparent;
+                }
+            }
+
+            /* over the map */
             .map {
                 position: absolute;
                 inset: 0;
             }
-            .panel {
-                padding: 14px 16px 16px;
-                border-top: 1px solid var(--divider-color);
-                max-height: max(var(--map-height), 320px);
-                overflow-y: auto;
-                flex: 1 1 auto;
-                min-height: 0;
-            }
-            .wide .body {
-                flex-direction: row;
-                height: var(--map-height);
-            }
-            .wide .map-wrap {
-                flex: 3 1 0;
-                height: auto;
-            }
-            .wide .panel {
-                flex: 2 1 0;
-                max-height: none;
-                border-top: none;
-                border-inline-start: 1px solid var(--divider-color);
-            }
-            /* Held to a height: without the list the map takes what is left, starting from its own height, so a card that
-               grows up to a limit gives way only once it reaches it. With the list under it, the list takes what the map
-               leaves and gives way first, down to its least, and only then the map, down to its own. Flexbox freezes the
-               list at its least and gives the rest of the shrinking to the map. */
-            .held .map-wrap {
-                flex: 1 1 var(--map-height);
-                height: auto;
-                min-height: ${MAP_MIN_PX}px;
-            }
-            .held.with-list:not(.wide) .map-wrap {
-                flex: 0 1 var(--map-height);
-            }
-            .held.with-list:not(.wide) .list {
-                flex: 1 1 0;
-                box-sizing: border-box;
-                max-height: none;
-                min-height: ${LIST_MIN_PX}px;
-            }
-            .held.wide .body {
-                flex: 1 1 var(--map-height);
-                height: auto;
-            }
-            .held.wide .map-wrap {
-                flex: 3 1 0;
-                min-height: 0;
-            }
-            /* Held, the title and the list's header keep to one line, cut short when longer, so the map and the list keep
-               the room the card's minimum counts on at any width. */
-            .held .card-title,
-            .held .list-title,
-            .held .count {
-                min-width: 0;
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
-            }
-            /* Cut short, the title would otherwise give way to the map. */
-            .held .card-title {
-                flex: none;
-            }
-            /* A narrow card's order goes under the title when there is room to spare, but a held one keeps them side by side,
-               and both give way, so neither pushes the other out. */
-            .held .list-head {
-                flex-wrap: nowrap;
-            }
-            .held .sort {
-                flex: 0 1 auto;
-                min-width: 0;
-            }
-            /* Ending on a whole row: the map takes the rest of the row, starting from its own height, beside the list too. */
-            .filled:not(.wide) .map-wrap {
-                flex: 1 1 var(--map-height);
-                height: auto;
-            }
-            .filled.wide .body {
-                flex: 1 1 var(--map-height);
-                height: auto;
-            }
-            /* Growing up to a limit, a list under the map is as tall as unheld, up to list_height, and once the limit is
-               reached it still gives way first, down to its least, as the map's shrinking is next to nothing until the list
-               stops. Filling its rows, the map takes the rest of the row. The list must not grow, or fillRows would measure
-               the room it takes as content and the card would never shrink again. */
-            .held.growing.with-list:not(.wide) .map-wrap {
-                flex: 0 0.0001 var(--map-height);
-            }
-            .held.growing.filled.with-list:not(.wide) .map-wrap {
-                flex-grow: 1;
-            }
-            /* Held, the list is border-box, so its top border is added to list_height as unheld. */
-            .held.growing.with-list:not(.wide) .list {
-                flex: 0 1 auto;
-                max-height: calc(var(--list-height) + 1px);
-            }
-            /* the details over the map */
-            .map-note {
+            .map-text {
                 position: absolute;
-                left: 10px;
-                bottom: 10px;
-                max-width: calc(100% - 70px);
-                padding: 6px 10px;
-                border-radius: 8px;
-                background: color-mix(in srgb, var(--card-background-color) 90%, transparent);
+                inset: 0;
+                display: grid;
+                place-items: center;
+                padding: 16px;
+                text-align: center;
+                font-size: 13px;
+                color: var(--secondary-text-color);
+                background: var(--card-background-color);
+            }
+            .map-top,
+            .map-bottom {
+                position: absolute;
+                left: ${MAP_EDGE_PX}px;
+                /* Clear of the buttons at the map's right. */
+                max-width: calc(100% - 62px);
+                display: flex;
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 6px;
+                /* The map is dragged through the gaps. */
                 pointer-events: none;
             }
-            .map-note .hint,
-            .map-note .problem {
-                font-size: 13px;
-                margin: 0;
+            .map-top {
+                top: ${MAP_EDGE_PX}px;
             }
-            .map-note .problem + .hint {
-                margin-top: 4px;
+            .map-bottom {
+                bottom: ${MAP_EDGE_PX}px;
             }
-            /* Over MapLibre's own controls. */
-            .sheet {
-                position: absolute;
-                left: 0;
-                right: 0;
-                bottom: 0;
-                z-index: 3;
+            .toggles {
+                max-width: 100%;
+            }
+            /* On a plate, as the map is behind them. */
+            .toggle {
+                max-width: 100%;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                background: var(--plate);
+                pointer-events: auto;
+            }
+            .toggle.on {
+                background: color-mix(in srgb, var(--primary-color) 12%, var(--plate));
+            }
+            .legend,
+            .note {
                 box-sizing: border-box;
-                /* At least half of a small map, so its details still have room. */
-                max-height: max(calc(100% - ${SHEET_CLEAR_PX}px), 50%);
-                overflow-y: auto;
-                scrollbar-width: thin;
-                padding: 14px 16px 16px;
-                border-top: 1px solid var(--divider-color);
-                background: var(--card-background-color, var(--ha-card-background, #fff));
-                box-shadow: 0 -6px 16px -8px rgba(0, 0, 0, 0.5);
+                max-width: 100%;
+                padding: 0 ${LEGEND_PADDING_PX}px;
+                border-radius: 3px;
+                font-size: 11px;
+                line-height: 18px;
+                color: var(--secondary-text-color);
+                background: var(--plate);
             }
-            .sheet-close {
-                float: inline-end;
+            .legend {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0 10px;
+            }
+            .legend span {
+                display: flex;
+                align-items: center;
+                gap: 4px;
+            }
+            .legend i {
+                flex: none;
+                width: 8px;
+                height: 8px;
+                border-radius: 50%;
+            }
+            .legend i.dashed {
+                box-sizing: border-box;
+                width: 13px;
+                border: 1.5px dashed;
+                border-radius: 2px;
+            }
+            .note {
+                padding: 4px 8px;
+                font-size: 13px;
+            }
+            .controls {
+                position: absolute;
+                top: ${MAP_EDGE_PX}px;
+                right: ${MAP_EDGE_PX}px;
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+            }
+            .plate {
+                border-radius: 16px;
+                background: var(--plate);
+            }
+            .round {
+                position: relative;
+                flex: none;
+                display: grid;
+                place-items: center;
+                box-sizing: border-box;
                 width: 32px;
                 height: 32px;
-                margin: -8px -8px 0 8px;
                 padding: 0;
                 border: 0;
                 border-radius: 50%;
-                background: transparent;
+                background: none;
                 color: var(--secondary-text-color);
-                font: inherit;
-                font-size: 22px;
-                line-height: 32px;
+                line-height: 0;
                 cursor: pointer;
+                --mdc-icon-size: 20px;
             }
-            .sheet-close:hover {
-                background: color-mix(in srgb, var(--primary-text-color) 8%, transparent);
-            }
-            .sheet-close:focus-visible {
-                outline: 2px solid var(--primary-color);
-                outline-offset: -2px;
-            }
-            /* the list */
-            .list {
+            .round ha-icon,
+            .chevron ha-icon {
                 display: flex;
-                flex-direction: column;
-                max-height: var(--list-height);
-                min-height: 0;
-                border-top: 1px solid var(--divider-color);
             }
-            .wide .list {
-                flex: 2 1 0;
-                min-width: 0;
-                max-height: none;
-                border-top: none;
-                border-inline-start: 1px solid var(--divider-color);
-            }
-            .list-head {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 12px;
-                min-height: 32px;
-                padding: 8px 16px;
-                border-bottom: 1px solid var(--divider-color);
-                flex: none;
-            }
-            .list-title {
-                margin: 0;
-                min-width: 0;
-                font-size: 17px;
-                font-weight: 500;
-                overflow-wrap: anywhere;
-                color: var(--ha-card-header-color, var(--primary-text-color));
-            }
-            .count {
-                font-size: 13px;
-                color: var(--secondary-text-color);
-            }
-            /* The pill shows its own label, centred the same in every browser. The native select lies over it unseen,
-               so a tap still opens the system's own menu, and keyboards and screen readers get a real select. */
-            .sort {
-                position: relative;
-                display: flex;
-                align-items: center;
-                gap: 6px;
-                /* Unless the card is held, the title beside it wraps first, so the order is never cut short while there is
-                   room for it. */
-                flex: none;
-                max-width: 100%;
-                height: 32px;
-                box-sizing: border-box;
-                margin-inline-start: auto;
-                padding-block: 0;
-                padding-inline: 12px 10px;
-                border-radius: 16px;
-                border: 1px solid var(--divider-color);
-                color: var(--primary-text-color);
-                font: 500 13px/1 var(--ha-font-family-body, Roboto, sans-serif);
-                cursor: pointer;
-            }
-            .sort:focus-within {
+            .round:focus-visible,
+            .sort:has(:focus-visible) {
                 outline: 2px solid var(--primary-color);
                 outline-offset: 1px;
-            }
-            .sort-label {
-                min-width: 0;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
             }
             .sort select {
                 position: absolute;
@@ -1458,254 +1398,169 @@ export class MapFeedCard extends LitElement {
                 color: var(--primary-text-color);
                 background: var(--card-background-color);
             }
-            .sort svg {
-                flex: none;
-                width: 14px;
-                height: 14px;
+            .sort ha-icon {
                 pointer-events: none;
-                fill: none;
-                stroke: var(--primary-text-color);
-                stroke-width: 2;
-                stroke-linecap: round;
-                stroke-linejoin: round;
             }
-            .sort .sort-icon {
-                display: none;
+            /* MapLibre's button for the sources is white whatever the theme, so it is drawn as the card's own. */
+            .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib.maplibregl-compact {
+                min-height: 32px;
+                margin: 0 ${MAP_EDGE_PX}px ${MAP_EDGE_PX}px;
+                padding: 7px 38px 7px 12px;
+                box-sizing: border-box;
+                border-radius: 16px;
+                font: 11px/18px var(--ha-font-family-body, Roboto, sans-serif);
+                color: var(--secondary-text-color);
+                background: var(--plate);
             }
-            /* With too little room for the title and the order's name side by side, the order is a round button with only
-               an icon, and the title has the rest of the line. Its name is in the menu and the tooltip. */
-            .tight .sort {
-                flex: none;
-                justify-content: center;
+            .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) {
                 width: 32px;
                 padding: 0;
             }
-            .tight .sort-label,
-            .tight .sort-chevron {
-                display: none;
+            /* Opened, it can reach over the legend. */
+            .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib.maplibregl-compact-show {
+                background: var(--card-background-color);
             }
-            .tight .sort-icon {
-                display: block;
-                width: 16px;
-                height: 16px;
+            .maplibregl-ctrl-attrib a {
+                color: inherit;
             }
-            .tight .list-title,
-            .tight .count {
-                flex: 1 1 0;
-                min-width: 0;
+            .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button,
+            .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button {
+                width: 32px;
+                height: 32px;
+                border-radius: 50%;
+                background: none;
             }
-            /* The rows are as wide whether the list scrolls or not, so a row splits by its data, never by whether it scrolls. */
-            .rows {
-                overflow-y: auto;
-                scrollbar-gutter: stable;
-                flex: 1 1 auto;
-                min-height: 0;
+            .maplibregl-ctrl-attrib-button::before {
+                content: "";
+                position: absolute;
+                inset: 6px;
+                background: var(--secondary-text-color);
+                mask: ${unsafeCSS(INFO_ICON)} center / 20px no-repeat;
             }
-            .rows .problem,
-            .rows .hint {
-                margin: 10px 16px 0;
+
+            /* An arrow in a feed's text, centred on the capitals, whose middle is 0.36em above the baseline. */
+            .to {
+                width: 0.8em;
+                height: 0.8em;
+                margin: 0 0.1em;
+                vertical-align: -0.04em;
+                fill: currentColor;
+            }
+            .to.start {
+                margin-inline-start: 0;
+            }
+
+            /* the list */
+            .item + .item {
+                border-top: 1px solid var(--divider-color);
             }
             .row {
-                display: grid;
-                grid-template-columns: auto minmax(0, 1fr) auto;
+                position: relative;
+                display: flex;
                 align-items: center;
-                gap: 2px 12px;
+                gap: 10px;
+                box-sizing: border-box;
                 width: 100%;
-                padding: 11px 16px;
-                border: none;
+                min-height: 48px;
+                padding: 6px 0;
+                border: 0;
                 background: none;
                 color: var(--primary-text-color);
                 font: inherit;
                 text-align: start;
                 cursor: pointer;
             }
-            .row:hover {
-                background: color-mix(in srgb, var(--primary-text-color) 5%, transparent);
+            .row::after {
+                content: "";
+                position: absolute;
+                inset: 2px -4px;
+                border-radius: 8px;
+                pointer-events: none;
+            }
+            .item.picked .row::after {
+                background: color-mix(in srgb, var(--item-color) 18%, transparent);
+            }
+            .row:focus-visible {
+                outline: 2px solid var(--primary-color);
+                outline-offset: 4px;
+                border-radius: 4px;
+                clip-path: inset(0 -6px);
             }
             .row .chip {
-                font-size: 13px;
-                min-width: 34px;
-                text-align: center;
                 flex: none;
+                min-width: 34px;
+                box-sizing: border-box;
+                text-align: center;
             }
             .row-text {
+                flex: 1 1 0;
+                /* On the narrowest card a long value is cut before the title is down to its first letters. */
+                min-width: 30%;
                 display: flex;
                 flex-direction: column;
-                flex: 1 1 auto;
-                min-width: 0;
             }
             .row-title {
-                font-size: 15px;
-                overflow-wrap: anywhere;
+                font-size: 14px;
+                line-height: 20px;
             }
             .row-sub {
-                font-size: 13px;
+                font-size: 12px;
+                line-height: 16px;
                 color: var(--secondary-text-color);
-                overflow-wrap: anywhere;
             }
-            /* The tag over the value, at the row's end, so a tag takes no room from the title. */
-            .row-side {
-                display: flex;
-                flex-direction: column;
-                align-items: flex-end;
-                gap: 4px;
-            }
-            .row-value {
-                font-size: 13px;
-                color: var(--secondary-text-color);
-                white-space: nowrap;
-            }
-            /* A row whose texts beside its value would break a word or take more lines puts the value under them (splitRows). */
-            .row.under {
-                grid-template-columns: auto minmax(0, 1fr);
-            }
-            .row:is(.under, .apart) .row-side {
-                grid-column: 2;
-                flex-direction: row;
-                align-items: center;
-                gap: 8px;
-            }
-            .row:is(.under, .apart) .row-value {
-                white-space: normal;
-            }
-            /* One that doesn't fit even so puts its chip on a line of its own too. */
-            .row.apart {
-                grid-template-columns: minmax(0, 1fr);
-            }
-            .row.apart > :is(.chip, .dot) {
-                justify-self: start;
-            }
-            .row.apart .row-side {
-                grid-column: 1;
-            }
-            /* Measured for splitRows: no word broken, so a text without room for its longest word overflows. */
-            .row.measuring :is(.row-title, .row-sub, .row-value) {
-                overflow-wrap: normal;
-            }
-            /* Or the browser's scroll anchoring would follow a row laid out to be measured and scroll the list. */
-            ha-card[data-measuring] .rows {
-                overflow-anchor: none;
-            }
-            @container card (max-width: 320px) {
-                .row {
-                    padding: 10px 12px;
-                }
-                ha-card .unfold-body {
-                    padding: 0 12px 12px;
-                }
-                /* Two columns would leave the value a letter wide; the label goes above its value instead. Through ha-card,
-                   so it outranks the table's own rule further down. */
-                ha-card .table {
-                    grid-template-columns: minmax(0, 1fr);
-                    row-gap: 0;
-                }
-                ha-card .table dd + dt {
-                    margin-top: 8px;
-                }
-                .list-head {
-                    padding: 8px 12px;
-                    flex-wrap: wrap;
-                    row-gap: 6px;
-                }
-                ha-card .head h2 {
-                    font-size: 16px;
-                }
-                /* The tag goes under the name and count, which beside it would break a line a word. */
-                ha-card .media li {
-                    display: grid;
-                    grid-template-columns: auto minmax(0, 1fr);
-                    row-gap: 0;
-                }
-                ha-card .media .thumb {
-                    grid-row: span 2;
-                }
-                ha-card .media .tag {
-                    grid-column: 2;
-                    justify-self: start;
-                    margin-top: 4px;
-                }
-            }
-            .item {
-                border-bottom: 1px solid var(--divider-color);
-                transition: background-color 220ms ease;
-            }
-            .item-line {
-                display: flex;
-                align-items: center;
-            }
-            .item-line .row {
-                flex: 1 1 auto;
-                min-width: 0;
-            }
-            .details-button {
-                flex: none;
-                display: grid;
-                place-items: center;
-                width: 40px;
-                height: 40px;
-                margin-inline-end: 6px;
-                padding: 0;
-                border: 0;
-                border-radius: 50%;
-                background: transparent;
-                color: var(--primary-color);
-                cursor: pointer;
-                --mdc-icon-size: 22px;
-            }
-            .details-button:hover {
-                background: color-mix(in srgb, var(--primary-text-color) 8%, transparent);
-            }
-            .details-button:focus-visible {
-                outline: 2px solid var(--primary-color);
-                outline-offset: -2px;
-            }
-            /* An item's details over the whole card, from a compact list, with their own scroll. */
-            .overlay {
-                position: absolute;
-                inset: 0;
-                z-index: 4;
-                display: flex;
-                flex-direction: column;
-                background: var(--card-background-color, var(--ha-card-background, #fff));
-            }
-            .overlay-head {
-                display: flex;
-                align-items: center;
-                gap: 8px;
-                flex: none;
-                padding: 12px 12px 6px 16px;
-            }
-            .overlay-title {
-                flex: 1 1 auto;
-                min-width: 0;
-                font-size: 18px;
-                font-weight: 500;
+            .row-title,
+            .row-sub {
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
             }
-            .overlay-close {
-                float: none;
-                margin: 0;
+            /* Opened, a row shows its texts whole, as a phone has no tooltips. */
+            .item.open :is(.row-title, .row-sub) {
+                white-space: normal;
+                overflow-wrap: anywhere;
+            }
+            /* The tag over the value, at the row's end, so a tag takes no room from the title. */
+            .row-side {
+                flex: 0 1 auto;
+                min-width: 0;
+                max-width: 45%;
+                display: flex;
+                flex-direction: column;
+                align-items: flex-end;
+                gap: 2px;
+            }
+            .row-value {
+                max-width: 100%;
+                font-size: 13px;
+                line-height: 18px;
+                color: var(--secondary-text-color);
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            /* The arrow is narrower than its icon, so a box that clips it ends it where the row's texts do. */
+            .chevron {
                 flex: none;
+                display: flex;
+                justify-content: flex-end;
+                width: 15px;
+                overflow: hidden;
+                line-height: 0;
+                color: var(--secondary-text-color);
+                --mdc-icon-size: 20px;
             }
-            .overlay-body {
-                flex: 1 1 auto;
-                min-height: 0;
-                overflow-y: auto;
-                scrollbar-width: thin;
-                padding: 0 16px 16px;
+            .chevron ha-icon {
+                flex: none;
+                margin-inline-end: -5px;
+                transition: transform var(--ha-animation-duration-normal, 250ms) ease;
             }
-            /* Marked by a tint and a strip drawn inside, so the row's text keeps its size and its place. */
-            .item.picked,
-            .item.open {
-                background: color-mix(in srgb, var(--primary-text-color) 5%, transparent);
-                box-shadow: inset 3px 0 0 var(--item-color);
+            .item.open .chevron ha-icon {
+                transform: rotate(90deg);
             }
             .unfold {
                 display: grid;
                 grid-template-rows: 0fr;
-                transition: grid-template-rows 220ms ease;
+                transition: grid-template-rows var(--ha-animation-duration-normal, 250ms) ease;
             }
             .item.open .unfold {
                 grid-template-rows: 1fr;
@@ -1715,126 +1570,97 @@ export class MapFeedCard extends LitElement {
                 min-height: 0;
             }
             .unfold-body {
-                padding: 0 16px 14px;
+                padding-bottom: 12px;
             }
             .unfold-body > :first-child {
                 margin-top: 0;
             }
-            @media (prefers-reduced-motion: reduce) {
-                .item,
-                .unfold {
-                    transition: none;
-                }
-            }
-
-            .map-top {
-                position: absolute;
-                left: 10px;
-                top: 10px;
-                display: flex;
-                flex-direction: column;
-                align-items: flex-start;
-                gap: 6px;
-                max-width: calc(100% - 70px);
-                /* The map is dragged through the gaps between the toggles and the legend. */
-                pointer-events: none;
-            }
-            .map-top > * {
-                pointer-events: auto;
-            }
-            .toggles {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 4px;
-            }
-            .toggle {
-                display: flex;
-                align-items: center;
-                gap: 5px;
-                font: inherit;
-                font-size: 11px;
-                padding: 3px 9px;
-                border: 1px solid var(--primary-color);
-                max-width: 100%;
-                border-radius: 999px;
-                background: color-mix(in srgb, var(--card-background-color) 90%, transparent);
-                color: var(--primary-text-color);
-                cursor: pointer;
-            }
-            .toggle span {
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
-            .toggle i {
-                flex: none;
-                box-sizing: border-box;
-                width: 9px;
-                height: 9px;
-                border-radius: 50%;
-                border: 1.5px solid var(--primary-color);
-                background: var(--primary-color);
-            }
-            .toggle.off {
-                color: var(--secondary-text-color);
-                border-color: color-mix(in srgb, var(--secondary-text-color) 45%, transparent);
-            }
-            .toggle.off i {
-                background: transparent;
-                border-color: var(--secondary-text-color);
-            }
-            .toggle:focus-visible {
-                outline: 2px solid var(--primary-color);
-                outline-offset: 1px;
-            }
-            .legend {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 4px 10px;
-                max-width: 100%;
-                box-sizing: border-box;
-                font-size: 11px;
-                padding: 6px 9px;
-                border-radius: 8px;
-                background: color-mix(in srgb, var(--card-background-color) 90%, transparent);
-                color: var(--primary-text-color);
-            }
-            .legend span {
-                display: flex;
-                align-items: center;
-                gap: 5px;
-            }
-            .legend i {
-                width: 9px;
-                height: 9px;
-                border-radius: 50%;
-            }
-            .legend i.dashed {
-                box-sizing: border-box;
-                width: 13px;
-                border: 1.5px dashed;
-                border-radius: 2px;
-            }
-            .map-error {
-                position: absolute;
-                inset: 0;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                padding: 24px;
-                text-align: center;
-                color: var(--error-color);
-                background: var(--secondary-background-color);
-            }
             .hint,
             .problem,
             .loading {
-                font-size: 14px;
+                font-size: 13px;
                 color: var(--secondary-text-color);
             }
             .problem {
-                color: var(--warning-color);
-                margin-bottom: 8px;
+                color: var(--warning-color, #ffa600);
+            }
+            .rows > :is(.hint, .problem) {
+                padding-block: 8px;
+            }
+
+            /* the details over the card, or over the side of a wide map */
+            .over {
+                position: absolute;
+                z-index: 4;
+                box-sizing: border-box;
+                overflow-y: auto;
+                padding: 12px var(--look-pad) 16px;
+                background: var(--card-background-color, #fff);
+                scrollbar-color: auto;
+            }
+            .over::-webkit-scrollbar {
+                width: 4px;
+            }
+            .over::-webkit-scrollbar-thumb {
+                border-radius: 999px;
+                background: color-mix(in srgb, var(--secondary-text-color) 45%, transparent);
+            }
+            .over::-webkit-scrollbar-thumb:hover {
+                background: var(--secondary-text-color);
+            }
+            .sheet {
+                inset: auto 0 0;
+                /* At least half of a small card, so its details still have room. */
+                max-height: max(calc(100% - var(--sheet-clear)), 50%);
+                border-top: 1px solid var(--divider-color);
+                border-radius: 12px 12px 0 0;
+                box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.35);
+            }
+            .side {
+                top: ${MAP_EDGE_PX}px;
+                max-height: calc(100% - ${2 * MAP_EDGE_PX}px);
+                right: ${MAP_EDGE_PX}px;
+                width: min(320px, 50%);
+                border: 1px solid var(--divider-color);
+                border-radius: 12px;
+                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+            }
+            .close {
+                float: inline-end;
+                margin: -4px -6px 0 8px;
+            }
+            @media (hover: hover) {
+                .round:hover {
+                    color: var(--primary-text-color);
+                    background: var(--tint);
+                }
+                .item:not(.picked) .row:hover::after {
+                    background: var(--tint);
+                }
+                .row:hover .chevron {
+                    color: var(--primary-text-color);
+                }
+                .maplibregl-ctrl-attrib-button:hover::before {
+                    background: var(--primary-text-color);
+                }
+                .thumb:hover,
+                button.picture:hover img {
+                    filter: brightness(1.1);
+                }
+                .link:hover {
+                    text-decoration: underline;
+                }
+            }
+            :is(.thumb, .picture, .link):focus-visible {
+                outline: 2px solid var(--primary-color);
+                outline-offset: 1px;
+            }
+            @media (prefers-reduced-motion: reduce) {
+                ha-card.look-sliding,
+                .unfold,
+                .chevron ha-icon {
+                    transition: none;
+                }
             }
 
             /* markers */
@@ -1929,12 +1755,13 @@ export class MapFeedCard extends LitElement {
                 pointer-events: none;
             }
             .feed-tooltip .maplibregl-popup-content {
-                padding: 4px 8px;
-                border-radius: 6px;
-                font: 13px var(--ha-font-family-body, Roboto, sans-serif);
+                padding: 6px 8px;
+                border: 1px solid var(--divider-color);
+                border-radius: 8px;
+                font: 11px/15px var(--ha-font-family-body, Roboto, sans-serif);
                 color: var(--primary-text-color);
                 background: var(--card-background-color);
-                box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
             }
             .feed-tooltip .maplibregl-popup-tip {
                 display: none;
@@ -1954,16 +1781,17 @@ export class MapFeedCard extends LitElement {
                 margin: 0;
                 flex: 1 1 auto;
                 min-width: 0;
-                font-size: 18px;
-                font-weight: 500;
-                line-height: 1.3;
+                font-size: 16px;
+                font-weight: 600;
+                line-height: 24px;
                 overflow-wrap: anywhere;
             }
             .chip {
                 font-weight: 700;
-                font-size: 14px;
+                font-size: 12px;
+                line-height: 18px;
                 border-radius: 6px;
-                padding: 3px 8px;
+                padding: 1px 6px;
                 white-space: nowrap;
             }
             .dot {
@@ -2019,7 +1847,7 @@ export class MapFeedCard extends LitElement {
                 min-width: 0;
             }
             .media .label {
-                font-size: 15px;
+                font-size: 14px;
             }
             .media .value {
                 font-size: 13px;
@@ -2029,8 +1857,9 @@ export class MapFeedCard extends LitElement {
                 display: grid;
                 grid-template-columns: auto minmax(0, 1fr);
                 gap: 6px 16px;
-                margin: 12px 0 0;
-                font-size: 14px;
+                margin: 8px 0 0;
+                font-size: 13px;
+                line-height: 18px;
             }
             .table dt {
                 color: var(--secondary-text-color);

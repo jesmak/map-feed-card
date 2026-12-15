@@ -165,7 +165,7 @@ export function markerHtml(point: FeedPoint): { html: string; shape: "badge" | "
     const moving = !point.stationary && point.heading !== null;
     if (point.badge) {
         const lead = moving ? ARROW(point.heading!) : symbol === "bird" ? BIRD : "";
-        return { html: `${lead}<span>${escapeHtml(point.badge)}</span>`, shape: "badge" };
+        return { html: `${lead}<span>${textHtml(point.badge)}</span>`, shape: "badge" };
     }
     if (symbol === "warning") return { html: WARNING, shape: "disc" };
     if (symbol === "camera") return { html: CAMERA, shape: "disc" };
@@ -178,4 +178,13 @@ export function markerHtml(point: FeedPoint): { html: string; shape: "badge" | "
 
 export function escapeHtml(value: string): string {
     return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
+/** MDI's arrow-right, drawn in place of the → character, whose size and height depend on the font. */
+const TO_ARROW = (start: boolean) =>
+    `<svg class="to${start ? " start" : ""}" viewBox="4 4 16 16" role="img" aria-label="→"><path d="M4,11V13H16L10.5,18.5L11.92,19.92L19.84,12L11.92,4.08L10.5,5.5L16,11H4Z"/></svg>`;
+
+/** A feed's text as HTML, escaped, with its arrows drawn. */
+export function textHtml(value: string): string {
+    return escapeHtml(value).replace(/→/g, (_, at: number) => TO_ARROW(at === 0));
 }

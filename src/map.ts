@@ -2,7 +2,7 @@
  * The map: MapLibre on Home Assistant's base map (map-tiles.ts), with the feeds' points as HTML markers and their
  * lines, polygons and areas as layers of their own on top.
  */
-import { AttributionControl, Map as MapLibreMap, Marker, NavigationControl, Popup, setWorkerUrl } from "maplibre-gl";
+import { AttributionControl, Map as MapLibreMap, Marker, Popup, setWorkerUrl } from "maplibre-gl";
 import type { Feature, FeatureCollection } from "geojson";
 import type { FilterSpecification, GeoJSONSource, MapLayerMouseEvent, StyleSpecification } from "maplibre-gl";
 // The worker is carried as text and started from a blob, so the card stays one file, as HACS installs it.
@@ -13,7 +13,7 @@ import { linePieces } from "./blend";
 import { cutTrail, nextGlide, positionAt, type Glide, type Report } from "./glide";
 import { loadStyle, MapError, onTokenChange, refreshToken, transformRequest } from "./map-tiles";
 import type { MapStyle, MapView } from "./options";
-import { escapeHtml, markerHtml, textOn } from "./style";
+import { markerHtml, textHtml, textOn } from "./style";
 
 /** A point as the card wants it drawn. `key` is unique across the card's feeds. */
 export interface DrawnPoint {
@@ -78,6 +78,8 @@ const ITEMS_FIT_MAX_ZOOM = 12;
 /** Room around a fit, and around whatever covers the map's top or bottom: half a marker's badge, and some air. */
 const FIT_PADDING_PX = 40;
 const FIT_CLEARANCE_PX = 24;
+/** The card's buttons and the sources' button down the map's right side, with their distance from its edge. */
+const BUTTONS_PX = 42;
 
 /** How far, in pixels, something drawn over the map reaches into it from its top and its bottom. */
 export interface Covered {
@@ -85,10 +87,10 @@ export interface Covered {
     bottom: number;
 }
 
-/** A fit's padding, so the items at its edges stay clear of a legend over the map's top and a note over its bottom. */
+/** A fit's padding, so the items at its edges stay clear of the toggles over the map's top, the legend over its bottom and the buttons at its right. */
 export function fitPadding({ top, bottom }: Covered): { top: number; bottom: number; left: number; right: number } {
     const clear = (covered: number) => Math.max(FIT_PADDING_PX, covered > 0 ? covered + FIT_CLEARANCE_PX : 0);
-    return { top: clear(top), bottom: clear(bottom), left: FIT_PADDING_PX, right: FIT_PADDING_PX };
+    return { top: clear(top), bottom: clear(bottom), left: FIT_PADDING_PX, right: clear(BUTTONS_PX) };
 }
 
 /** A gliding marker's trail is drawn again once its end has moved this far, not on every frame. */
@@ -191,7 +193,6 @@ export class FeedMap {
         this.resizer.observe(this.container);
         map.touchZoomRotate.disableRotation();
         map.keyboard.disableRotation();
-        map.addControl(new NavigationControl({ showCompass: false }), "top-right");
 
         // A refused TileJSON isn't asked for again, so the style is set again once there is a new token. 403 is an old
         // token, 404 a proxy not registered yet after a restart, and no status a network error.
@@ -303,6 +304,13 @@ export class FeedMap {
         this.map?.fitBounds(bounds, { padding: fitPadding(covered()), maxZoom, animate: false });
     }
 
+    /** Zooms a level in or out, from the card's own buttons, as someone moving the map by hand. */
+    zoom(by: 1 | -1): void {
+        this.movedSinceFit = true;
+        this.movedByHand = true;
+        this.map?.easeTo({ zoom: this.map.getZoom() + by });
+    }
+
     /** An item was tapped: it is shown again, wherever the map had been moved to before. */
     tapped(): void {
         this.movedByHand = false;
@@ -311,17 +319,17 @@ export class FeedMap {
     /**
      * Moves the selected item into view when it isn't, or is so near the edge that its marker is cut off, unless someone
      * has moved the map since the item was tapped. `covered` is how much of the map's bottom the details' sheet covers,
-     * so the item is shown in the part left clear.
+     * and `beside` how much of its right side their panel does, so the item is shown in the part left clear.
      */
-    reveal(position: LngLat, covered = 0): void {
+    reveal(position: LngLat, covered = 0, beside = 0): void {
         const map = this.map;
         if (!map || this.movedByHand) return;
         const { x, y } = map.project(position);
         const { clientWidth: width, clientHeight: height } = map.getContainer();
         const margin = REVEAL_MARGIN_PX;
-        if (x < margin || y < margin || x > width - margin || y > height - covered - margin) {
+        if (x < margin || y < margin || x > width - beside - margin || y > height - covered - margin) {
             this.movedSinceFit = true;
-            map.easeTo({ center: position, offset: [0, -covered / 2] });
+            map.easeTo({ center: position, offset: [-beside / 2, -covered / 2] });
         }
     }
 
@@ -330,16 +338,19 @@ export class FeedMap {
      * when it is out of view, and when it is drawn too small to make out, so that the middle of the map says where it is.
      * The zoom stays as it is.
      */
-    revealShape(bounds: [LngLat, LngLat], covered = 0): void {
+    revealShape(bounds: [LngLat, LngLat], covered = 0, beside = 0): void {
         const map = this.map;
         if (!map || this.movedByHand) return;
         const [a, b] = [map.project(bounds[0]), map.project(bounds[1])];
         const { clientWidth: width, clientHeight: height } = map.getContainer();
         const [x, y] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
         const small = Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) < SMALL_SHAPE_PX;
-        if (small || x < 0 || y < 0 || x > width || y > height - covered) {
+        if (small || x < 0 || y < 0 || x > width - beside || y > height - covered) {
             this.movedSinceFit = true;
-            map.easeTo({ center: [(bounds[0][0] + bounds[1][0]) / 2, (bounds[0][1] + bounds[1][1]) / 2], offset: [0, -covered / 2] });
+            map.easeTo({
+                center: [(bounds[0][0] + bounds[1][0]) / 2, (bounds[0][1] + bounds[1][1]) / 2],
+                offset: [-beside / 2, -covered / 2],
+            });
         }
     }
 
@@ -371,7 +382,7 @@ export class FeedMap {
             seen.add(drawn.key);
             const marker = markerHtml(drawn.point);
             const { shape } = marker;
-            const html = drawn.label ? `${marker.html}<span class="marker-label">${escapeHtml(drawn.label)}</span>` : marker.html;
+            const html = drawn.label ? `${marker.html}<span class="marker-label">${textHtml(drawn.label)}</span>` : marker.html;
             const selected = drawn.key === this.content.selected;
             const existing = this.markers.get(drawn.key);
             const entry = existing ?? this.createMarker(drawn.key);

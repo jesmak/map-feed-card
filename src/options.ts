@@ -2,8 +2,8 @@
  * The card's configuration (README.md#options), checked when it is set. A value that can't be used throws, so
  * Home Assistant shows what is wrong in place of the card instead of a map quietly drawn some other way.
  */
-import type { ScrollIndicator } from "./fade";
 import { number } from "./feed";
+import { removedOptions } from "./list-size";
 import { browserLanguage, translate } from "./localize/localize";
 
 export const MAP_STYLES = ["default", "colorful", "natural", "muted", "gray", "toner"] as const;
@@ -17,10 +17,12 @@ export const FRAMES = ["area", "items", "off"] as const;
 export type Frame = (typeof FRAMES)[number];
 
 export const DEFAULT_DELAY_THRESHOLDS: [number, number] = [3, 10];
-export const DEFAULT_MAP_HEIGHT = 300;
-export const DEFAULT_LIST_HEIGHT = 450;
-/** A held card's list shows both its fading edges and the browser's scrollbar. */
-export const DEFAULT_SCROLL_INDICATOR: ScrollIndicator = "both";
+/** The map's height in a sections view's rows, the header's own row not counted. */
+export const DEFAULT_MAP_ROWS = 5;
+export const MIN_MAP_ROWS = 3;
+export const MAX_MAP_ROWS = 12;
+/** More than the shared default, as an item's details need some six rows to unfold in the list. */
+export const DEFAULT_MAP_LIST_ROWS = 7;
 export const MAX_START_ZOOM = 18;
 
 const ENTITY_ID = /^[a-z_]+\.[a-z0-9_]+$/;
@@ -63,16 +65,18 @@ export interface MapView {
 }
 
 export interface CardOptions {
+    /** '' when there is none. */
     title: string;
+    icon: string;
     feeds: FeedOptions[];
     mapStyle: MapStyle;
-    mapHeight: number;
+    mapRows: number;
+    /** The map's height in pixels, for a dashboard fitted by the pixel; null = `mapRows`. */
+    mapHeight: number | null;
     legend: boolean;
     /** A toggle per feed over the map, to hide one with a tap; never with a single feed. */
     toggles: boolean;
     list: boolean;
-    /** The list's height below the map; beside it, the list is as tall as the map. */
-    listHeight: number;
     /** The sort key the list starts in; null = the first feed's default. */
     sort: string | null;
     /** The view the map opens in when no feed frames it; null = Home Assistant's home. */
@@ -86,17 +90,20 @@ export function parseOptions(raw: unknown): CardOptions {
     if (!entries) {
         throw invalid("entities");
     }
+    const removed = [...removedOptions(config), ...("list_height" in config ? ["list_height"] : [])];
+    if (removed.length) throw invalid("removed", { options: removed.join(", ") });
     // A feed with nothing but its entity can be written as the plain entity id.
     const feeds = entries.map((entry) => parseFeed(typeof entry === "string" ? { entity: entry } : isRecord(entry) ? entry : {}));
     return {
-        title: typeof config.title === "string" ? config.title : "",
+        title: typeof config.title === "string" || typeof config.title === "number" ? String(config.title).trim() : "",
+        icon: typeof config.icon === "string" ? config.icon.trim() : "",
         feeds,
         mapStyle: parseMapStyle(config.map_style),
-        mapHeight: parseHeight(config.map_height, DEFAULT_MAP_HEIGHT, "map_height"),
+        mapRows: parseMapRows(config.map_rows),
+        mapHeight: parseMapHeight(config.map_height),
         legend: config.legend !== false,
         toggles: config.toggles !== false && feeds.length > 1,
         list: config.list === true,
-        listHeight: parseHeight(config.list_height, DEFAULT_LIST_HEIGHT, "list_height"),
         sort: typeof config.sort === "string" && config.sort.trim() ? config.sort.trim() : null,
         start: parseStart(config.latitude, config.longitude, config.zoom),
     };
@@ -148,11 +155,17 @@ export function parseFrame(value: unknown): Frame {
     throw invalid("frame", { values: FRAMES.join(", ") });
 }
 
-function parseHeight(value: unknown, fallback: number, name: string): number {
-    if (value === undefined) return fallback;
+function parseMapRows(value: unknown): number {
+    if (value === undefined || value === null) return DEFAULT_MAP_ROWS;
+    if (typeof value === "number" && Number.isInteger(value) && value >= MIN_MAP_ROWS && value <= MAX_MAP_ROWS) return value;
+    throw invalid("map_rows", { min: MIN_MAP_ROWS, max: MAX_MAP_ROWS });
+}
+
+function parseMapHeight(value: unknown): number | null {
+    if (value === undefined || value === null) return null;
     const height = number(value);
     if (height !== null && height >= 100) return height;
-    throw invalid("pixels", { name });
+    throw invalid("map_height");
 }
 
 function parseColorBy(value: unknown): ColorBy {

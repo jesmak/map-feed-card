@@ -791,8 +791,9 @@
             "card": {
                 "type": "custom:map-feed-card",
                 "list": true,
-                "map_height": 260,
-                "list_height": 400,
+                "title": "Trains",
+                "icon": "mdi:train",
+                "map_rows": 4,
                 "entities": [
                     {
                         "entity": "sensor.trains_helsinki_lappeenranta",
@@ -808,8 +809,9 @@
             "card": {
                 "type": "custom:map-feed-card",
                 "list": true,
-                "map_height": 260,
-                "list_height": 400,
+                "title": "Birds nearby",
+                "icon": "mdi:bird",
+                "map_rows": 4,
                 "entities": [
                     {
                         "entity": "sensor.birds_nearby_sighting_places",
@@ -826,7 +828,7 @@
                 "type": "custom:map-feed-card",
                 "title": "Birds nearby",
                 "list": true,
-                "map_height": 440,
+                "map_rows": 7,
                 "entities": [
                     {
                         "entity": "sensor.birds_nearby_sighting_places",
@@ -841,8 +843,8 @@
             "card": {
                 "type": "custom:map-feed-card",
                 "title": "Road traffic",
-                "map_height": 380,
-                "entities": ["sensor.traffic_messages", "sensor.road_maintenance"]
+                "map_rows": 6,
+                "entities": [{ "entity": "sensor.traffic_messages", "frame": "items" }, "sensor.road_maintenance"]
             }
         }
     ]

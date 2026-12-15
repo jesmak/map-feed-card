@@ -3,10 +3,11 @@
  * one as a table of label and value, notices as a highlighted block, then pictures, the footer and the link.
  */
 import { html, nothing, type TemplateResult } from "lit";
+import { unsafeHTML } from "lit/directives/unsafe-html.js";
 
 import { isMoving, kindFamily, readDetailRows, type DetailRow, type FeedImage, type FeedItem, type FeedPoint, type RowTag } from "./feed";
 import type { HomeAssistant } from "./hass";
-import { DELAY_COLORS, delayClass, textOn } from "./style";
+import { DELAY_COLORS, delayClass, textHtml, textOn } from "./style";
 
 export type Text = (key: string, values?: Record<string, string | number>) => string;
 
@@ -63,7 +64,7 @@ export function statusLine(
 
 /* ---------------- detail actions ---------------- */
 
-export type ActionRows = { status: "loading" } | { status: "loaded"; rows: DetailRow[] };
+export type ActionRows = { status: "loading" } | { status: "loaded"; rows: DetailRow[]; failed?: boolean };
 
 /**
  * More rows from an item's detail action (docs/map-feed-format.md#detail-actions), loaded when the item is first
@@ -74,6 +75,12 @@ export class DetailLoader {
 
     get(point: FeedPoint): ActionRows | undefined {
         return point.detailAction ? this.states.get(cacheKey(point)) : undefined;
+    }
+
+    /** Lets a load that failed be tried again, as the item is selected again. */
+    retry(point: FeedPoint): void {
+        const state = this.get(point);
+        if (state?.status === "loaded" && state.failed) this.states.delete(cacheKey(point));
     }
 
     /**
@@ -102,7 +109,7 @@ export class DetailLoader {
             },
             (error: unknown) => {
                 console.warn(`map-feed-card: ${action.domain}.${action.service} failed for ${point.id}`, error);
-                this.states.delete(key);
+                this.states.set(key, { status: "loaded", rows: [], failed: true });
                 done();
             },
         );
@@ -161,6 +168,11 @@ export function titleIsSubtitle(item: Pick<FeedItem, "name" | "subtitle">, point
     return point !== null && point.badge !== "" && point.badge === item.name && item.subtitle !== "";
 }
 
+/** A feed's text with its arrows drawn. */
+export function feedText(value: string): unknown {
+    return value.includes("→") ? unsafeHTML(textHtml(value)) : value;
+}
+
 export function renderDetails(input: DetailsInput): TemplateResult {
     const { item, point, color, text } = input;
     const moving = point !== null && isMoving(item.kind);
@@ -178,10 +190,10 @@ export function renderDetails(input: DetailsInput): TemplateResult {
                 ? html`<div class="head">
                       ${
                           point?.badge
-                              ? html`<span class="chip" style="background:${color};color:${textOn(color)}">${point.badge}</span>`
+                              ? html`<span class="chip" style="background:${color};color:${textOn(color)}">${feedText(point.badge)}</span>`
                               : html`<span class="dot" style="background:${color}"></span>`
                       }
-                      <h2>${title || item.name}</h2>
+                      <h2>${feedText(title || item.name)}</h2>
                       ${age ? html`<span class="age">${age}</span>` : nothing}
                   </div>`
                 : nothing
@@ -196,14 +208,14 @@ export function renderDetails(input: DetailsInput): TemplateResult {
                   </div>`
                 : nothing
         }
-        ${item.subtitle && !subtitleTitle && !input.row ? html`<div class="subtitle">${item.subtitle}</div>` : nothing}
-        ${extras.length ? html`<div class="subtitle">${extras.join(" · ")}</div>` : nothing}
+        ${item.subtitle && !subtitleTitle && !input.row ? html`<div class="subtitle">${feedText(item.subtitle)}</div>` : nothing}
+        ${extras.length ? html`<div class="subtitle">${feedText(extras.join(" · "))}</div>` : nothing}
         ${groups(rows).map((group) => (group.media ? mediaList(group.rows, color, input.onImage) : table(group.rows)))}
         ${input.actionRows?.status === "loading" ? html`<div class="loading">${text("common.loading")}</div>` : nothing}
-        ${item.notices.length ? html`<div class="notices">${item.notices.map((notice) => html`<p>${notice}</p>`)}</div>` : nothing}
+        ${item.notices.length ? html`<div class="notices">${item.notices.map((notice) => html`<p>${feedText(notice)}</p>`)}</div>` : nothing}
         ${item.images.length ? html`<div class="images">${item.images.map((image) => picture(image, input.onImage, text))}</div>` : nothing}
-        ${item.footer ? html`<div class="footer">${item.footer}</div>` : nothing}
-        ${item.link ? html`<a class="link" href=${item.link.url} target="_blank" rel="noopener noreferrer">${item.link.label}</a>` : nothing}
+        ${item.footer ? html`<div class="footer">${feedText(item.footer)}</div>` : nothing}
+        ${item.link ? html`<a class="link" href=${item.link.url} target="_blank" rel="noopener noreferrer">${feedText(item.link.label)}</a>` : nothing}
     `;
 }
 
@@ -228,8 +240,8 @@ function mediaList(rows: DetailRow[], color: string, onImage: (image: FeedImage 
                         <img src=${row.image!.url} alt="" loading="lazy" />
                     </button>
                     <div class="text">
-                        <span class="label">${row.label}</span>
-                        <span class="value">${valueOf(row)}</span>
+                        <span class="label">${feedText(row.label)}</span>
+                        <span class="value">${feedText(valueOf(row))}</span>
                     </div>
                     ${row.tag ? tagOf(row.tag, color) : nothing}
                 </li>`,
@@ -241,8 +253,8 @@ function table(rows: DetailRow[]): TemplateResult {
     return html`<dl class="table">
         ${rows.map(
             (row) =>
-                html`<dt>${row.label}</dt>
-                    <dd>${valueOf(row)}${row.tag ? html` ${tagOf(row.tag, null)}` : nothing}</dd>`,
+                html`<dt>${feedText(row.label)}</dt>
+                    <dd>${feedText(valueOf(row))}${row.tag ? html` ${tagOf(row.tag, null)}` : nothing}</dd>`,
         )}
     </dl>`;
 }
@@ -250,7 +262,9 @@ function table(rows: DetailRow[]): TemplateResult {
 /** `item` takes the item's own colour, the one its marker has, so the tag leads from the marker to the row. */
 export function tagOf(tag: RowTag, color: string | null): TemplateResult {
     const own = tag.tone === "item" && color;
-    return html`<span class="tag ${tag.tone}" style=${own ? `background:${color};color:${textOn(color)}` : ""}>${tag.text}</span>`;
+    return html`<span class="tag ${tag.tone}" style=${own ? `background:${color};color:${textOn(color)}` : ""}
+        >${feedText(tag.text)}</span
+    >`;
 }
 
 function valueOf(row: DetailRow): string {
@@ -268,7 +282,7 @@ function picture(image: FeedImage, onImage: (image: FeedImage | null) => void, t
                       <img src=${image.url} alt="" loading="lazy" />
                   </button>`
         }
-        ${image.caption || age ? html`<figcaption>${[image.caption, age].filter(Boolean).join(" · ")}</figcaption>` : nothing}
+        ${image.caption || age ? html`<figcaption>${feedText([image.caption, age].filter(Boolean).join(" · "))}</figcaption>` : nothing}
     </figure>`;
 }
 
@@ -283,7 +297,7 @@ function featuredImage(image: FeedImage, onImage: (image: FeedImage | null) => v
                       <img src=${image.url} alt=${image.caption} />
                   </button>`
         }
-        ${image.caption ? html`<figcaption>${image.caption}</figcaption>` : nothing}
+        ${image.caption ? html`<figcaption>${feedText(image.caption)}</figcaption>` : nothing}
     </figure>`;
 }
 
