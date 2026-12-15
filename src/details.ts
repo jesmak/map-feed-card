@@ -139,6 +139,8 @@ export interface DetailsInput {
      * row doesn't: the name, the subtitle or the age, when the feed gave the row parts of its own.
      */
     row?: { title: string; text: string; value: string };
+    /** Only the head and the line under it. */
+    folded?: boolean;
 }
 
 /** What the details add to a list row: the name, subtitle and age that the row's own parts left out. */
@@ -171,6 +173,22 @@ export function titleIsSubtitle(item: Pick<FeedItem, "name" | "subtitle">, point
 /** A feed's text with its arrows drawn. */
 export function feedText(value: string): unknown {
     return value.includes("→") ? unsafeHTML(textHtml(value)) : value;
+}
+
+/** Whether an item's details have more than folded ones show. Rows still being looked up count. */
+export function hasMore({ item, point, actionRows, thresholds, text }: DetailsInput): boolean {
+    const status = point !== null && isMoving(item.kind) ? statusLine(point, thresholds, text).text : "";
+    return (
+        item.details.length > 0 ||
+        item.notices.length > 0 ||
+        item.images.length > 0 ||
+        item.footer !== "" ||
+        item.link !== null ||
+        actionRows?.status === "loading" ||
+        (actionRows?.status === "loaded" && actionRows.rows.length > 0) ||
+        // Folded, the subtitle is shown only in place of the status.
+        (status !== "" && item.subtitle !== "" && !titleIsSubtitle(item, point))
+    );
 }
 
 export function renderDetails(input: DetailsInput): TemplateResult {
@@ -208,12 +226,19 @@ export function renderDetails(input: DetailsInput): TemplateResult {
                   </div>`
                 : nothing
         }
-        ${item.subtitle && !subtitleTitle && !input.row ? html`<div class="subtitle">${feedText(item.subtitle)}</div>` : nothing}
+        ${item.subtitle && !subtitleTitle && !input.row && !(input.folded && status?.text) ? html`<div class="subtitle">${feedText(item.subtitle)}</div>` : nothing}
         ${extras.length ? html`<div class="subtitle">${feedText(extras.join(" · "))}</div>` : nothing}
-        ${groups(rows).map((group) => (group.media ? mediaList(group.rows, color, input.onImage) : table(group.rows)))}
-        ${input.actionRows?.status === "loading" ? html`<div class="loading">${text("common.loading")}</div>` : nothing}
+        ${input.folded ? nothing : detailsBody(input, rows)}
+    `;
+}
+
+/** Everything under the title and its line. */
+function detailsBody({ item, color, text, actionRows, onImage }: DetailsInput, rows: DetailRow[]): TemplateResult {
+    return html`
+        ${groups(rows).map((group) => (group.media ? mediaList(group.rows, color, onImage) : table(group.rows)))}
+        ${actionRows?.status === "loading" ? html`<div class="loading">${text("common.loading")}</div>` : nothing}
         ${item.notices.length ? html`<div class="notices">${item.notices.map((notice) => html`<p>${feedText(notice)}</p>`)}</div>` : nothing}
-        ${item.images.length ? html`<div class="images">${item.images.map((image) => picture(image, input.onImage, text))}</div>` : nothing}
+        ${item.images.length ? html`<div class="images">${item.images.map((image) => picture(image, onImage, text))}</div>` : nothing}
         ${item.footer ? html`<div class="footer">${feedText(item.footer)}</div>` : nothing}
         ${item.link ? html`<a class="link" href=${item.link.url} target="_blank" rel="noopener noreferrer">${feedText(item.link.label)}</a>` : nothing}
     `;

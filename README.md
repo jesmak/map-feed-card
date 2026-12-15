@@ -120,7 +120,9 @@ to it. A line or area with [`dashed: true`](docs/map-feed-format.md#lines-and-po
 in the feed is drawn as a thin dashed outline under the others, for what stays in the background, such as an airspace
 area that is always in force. A line whose feed gives
 [a colour or an opacity for each position](docs/map-feed-format.md#lines-and-polygons) is drawn blending from one to
-the next, such as an aircraft's trail in the colours of the altitudes it flew at, fading out at its end. Pointing at a line or an area shows its name, and with
+the next, such as an aircraft's trail in the colours of the altitudes it flew at, fading out at its end. The
+[way ahead](docs/map-feed-format.md#lines-and-polygons) of an item, such as a train's coming stops, is a dashed line with a dot at each
+stop, shown while the item is selected. A feed can have other lines shown only then too, such as the trails of trains on the same track. Pointing at a line or an area shows its name, and with
 `labels` every marker has its name beside it. With `glide`, a moving marker travels in a straight line from its
 previous position to the new one, taking as long as the source took between them, so it shows where the item was an
 update ago. A trail drawn behind it ends at the marker. It suits aircraft best, which fly straight between updates, and trains well enough, while a bus turning
@@ -141,7 +143,8 @@ so the wheel and a one-finger swipe over the map scroll the page. A hint over th
 the card is at least 640 pixels wide. The sheet is as tall as they are, leaving at least 96 pixels of the map clear above it, or half of a small
 card, and scrolls when they run past that. The map keeps the item in view clear of them, following it as it moves,
 until the map is moved by hand. Tapping the item again shows it again. The × closes them, as do Escape and tapping the
-map. The
+map. On a card without a list they open folded, with only the title and the line under it. The arrow beside the × unfolds and
+folds the rest, and unfolded details stay so from item to item until they are closed. The
 title is the item's name, or a train's route when its marker already shows its number. Under it, something that moves
 has a status line with its delay, its speed and how old its position is, coloured by the delay. Then come the item's
 details, drawn by their shape. Rows with a picture, such as the species seen at a place, are a list with the pictures,

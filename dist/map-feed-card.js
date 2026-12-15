@@ -919,11 +919,15 @@ function readShape(feature, geometry, index, sortProperties) {
   const props = propertiesOf(feature);
   const shapeGeometry = readShapeGeometry(geometry, props);
   if (!shapeGeometry) return null;
+  const pointId = identifier(props.point);
+  const ahead = props.ahead === true && shapeGeometry.type === "line" && pointId !== "";
   return {
     ...readItem(identifier(feature.id) || `shape:${index}`, props, "", sortProperties),
     geometry: shapeGeometry,
-    pointId: identifier(props.point),
-    dashed: props.dashed === true
+    pointId,
+    dashed: props.dashed === true,
+    ahead,
+    selectedOnly: ahead || props.selected_only === true && pointId !== ""
   };
 }
 function readShapeGeometry(geometry, props) {
@@ -1420,6 +1424,11 @@ function titleIsSubtitle(item, point) {
 function feedText(value) {
   return value.includes("\u2192") ? o6(textHtml(value)) : value;
 }
+function hasMore({ item, point, actionRows, thresholds, text: text2 }) {
+  const status = point !== null && isMoving(item.kind) ? statusLine(point, thresholds, text2).text : "";
+  return item.details.length > 0 || item.notices.length > 0 || item.images.length > 0 || item.footer !== "" || item.link !== null || actionRows?.status === "loading" || actionRows?.status === "loaded" && actionRows.rows.length > 0 || // Folded, the subtitle is shown only in place of the status.
+  status !== "" && item.subtitle !== "" && !titleIsSubtitle(item, point);
+}
 function renderDetails(input) {
   const { item, point, color: color3, text: text2 } = input;
   const moving = point !== null && isMoving(item.kind);
@@ -1442,12 +1451,17 @@ function renderDetails(input) {
                   >
                       ${status.text}
                   </div>` : A}
-        ${item.subtitle && !subtitleTitle && !input.row ? b2`<div class="subtitle">${feedText(item.subtitle)}</div>` : A}
+        ${item.subtitle && !subtitleTitle && !input.row && !(input.folded && status?.text) ? b2`<div class="subtitle">${feedText(item.subtitle)}</div>` : A}
         ${extras.length ? b2`<div class="subtitle">${feedText(extras.join(" \xB7 "))}</div>` : A}
-        ${groups(rows).map((group) => group.media ? mediaList(group.rows, color3, input.onImage) : table(group.rows))}
-        ${input.actionRows?.status === "loading" ? b2`<div class="loading">${text2("common.loading")}</div>` : A}
+        ${input.folded ? A : detailsBody(input, rows)}
+    `;
+}
+function detailsBody({ item, color: color3, text: text2, actionRows, onImage }, rows) {
+  return b2`
+        ${groups(rows).map((group) => group.media ? mediaList(group.rows, color3, onImage) : table(group.rows))}
+        ${actionRows?.status === "loading" ? b2`<div class="loading">${text2("common.loading")}</div>` : A}
         ${item.notices.length ? b2`<div class="notices">${item.notices.map((notice) => b2`<p>${feedText(notice)}</p>`)}</div>` : A}
-        ${item.images.length ? b2`<div class="images">${item.images.map((image) => picture(image, input.onImage, text2))}</div>` : A}
+        ${item.images.length ? b2`<div class="images">${item.images.map((image) => picture(image, onImage, text2))}</div>` : A}
         ${item.footer ? b2`<div class="footer">${feedText(item.footer)}</div>` : A}
         ${item.link ? b2`<a class="link" href=${item.link.url} target="_blank" rel="noopener noreferrer">${feedText(item.link.label)}</a>` : A}
     `;
@@ -1855,6 +1869,8 @@ var en_default = {
     days_ago: "{n} d ago",
     close_image: "Close the picture",
     close_details: "Close details",
+    unfold_details: "Show all details",
+    fold_details: "Show less",
     invalid_removed: "These options are no longer in use, {options}. Remove them. The README's section on upgrading tells more.",
     invalid_rows: "Invalid rows. It must be a whole number of at least {min}.",
     invalid_list_rows: "Invalid list_rows. It must be a whole number of at least 1.",
@@ -2045,6 +2061,8 @@ var fi_default = {
     days_ago: "{n} pv sitten",
     close_image: "Sulje kuva",
     close_details: "Sulje tiedot",
+    unfold_details: "N\xE4yt\xE4 kaikki tiedot",
+    fold_details: "N\xE4yt\xE4 v\xE4hemm\xE4n",
     invalid_removed: "N\xE4m\xE4 asetukset eiv\xE4t ole en\xE4\xE4 k\xE4yt\xF6ss\xE4, {options}. Poista ne. Lis\xE4tietoja README:n p\xE4ivitysosiosta.",
     invalid_rows: "Virheellinen rows. Sen on oltava kokonaisluku, v\xE4hint\xE4\xE4n {min}.",
     invalid_list_rows: "Virheellinen list_rows. Sen on oltava kokonaisluku, v\xE4hint\xE4\xE4n 1.",
@@ -34845,6 +34863,7 @@ var TRAIL_STEP_PX = 1;
 var RECOVERY_THROTTLE_MS = 3e4;
 var SHAPES = "feed-shapes";
 var AREAS = "feed-areas";
+var AHEAD = "feed-ahead";
 var TAP_LAYERS = ["feed-dashed-fill", "feed-dashed", "feed-fill", "feed-line"];
 var workerReady = false;
 function ensureWorker() {
@@ -34874,7 +34893,7 @@ var FeedMap = class {
     this.movedSinceFit = false;
     /** Set when someone moves the map, so it no longer moves by itself to show the selected item until the next tap. */
     this.movedByHand = false;
-    /** The points whose lines are trails cut at their gliding marker, by key. */
+    /** The points with a line that ends or begins at their gliding marker, by key. */
     this.trailOwners = /* @__PURE__ */ new Set();
     this.style = style;
     this.dark = dark;
@@ -34970,7 +34989,9 @@ var FeedMap = class {
   update(content) {
     this.content = content;
     if (!this.map) return;
-    this.trailOwners = new Set(content.shapes.filter(({ shape }) => shape.geometry.type === "line").map(({ selects }) => selects));
+    this.trailOwners = new Set(
+      content.shapes.filter(({ shape, selects }) => shape.geometry.type === "line" && (!shape.selectedOnly || selects === content.selected)).map(({ selects }) => selects)
+    );
     this.updateMarkers();
     this.updateLayers();
     this.updateAttribution();
@@ -35178,6 +35199,7 @@ var FeedMap = class {
     if (!map || map.getSource(SHAPES)) return;
     map.addSource(SHAPES, { type: "geojson", data: emptyCollection() });
     map.addSource(AREAS, { type: "geojson", data: emptyCollection() });
+    map.addSource(AHEAD, { type: "geojson", data: emptyCollection() });
     map.addLayer({
       id: "feed-area",
       type: "line",
@@ -35250,18 +35272,40 @@ var FeedMap = class {
         "line-opacity": ["*", ["get", "fade"], ["case", ["get", "selected"], 1, ["get", "opacity"]]]
       }
     });
+    map.addLayer({
+      id: "feed-ahead",
+      type: "line",
+      source: AHEAD,
+      filter: ["==", ["geometry-type"], "LineString"],
+      layout: { "line-join": "round" },
+      paint: { "line-color": ["get", "color"], "line-width": 2.5, "line-dasharray": [3, 2] }
+    });
+    map.addLayer({
+      id: "feed-ahead-stops",
+      type: "circle",
+      source: AHEAD,
+      filter: ["==", ["geometry-type"], "Point"],
+      paint: {
+        "circle-color": "#ffffff",
+        "circle-radius": 4,
+        "circle-stroke-color": ["get", "color"],
+        "circle-stroke-width": 2.5
+      }
+    });
     this.updateLayers();
   }
   updateLayers() {
     const map = this.map;
     const shapes = map?.getSource(SHAPES);
     const areas = map?.getSource(AREAS);
-    if (!shapes || !areas) return;
+    const ahead = map?.getSource(AHEAD);
+    if (!shapes || !areas || !ahead) return;
     const selected = this.content.selected;
     shapes.setData({
       type: "FeatureCollection",
       features: this.content.shapes.flatMap(({ key, selects, shape, color: color3, name: shapeName }) => {
         const isSelected = selects === selected || key === selected;
+        if (shape.ahead || shape.selectedOnly && !isSelected) return [];
         const opacity = shape.kind === "road.maintenance_track" ? shape.opacity * 0.5 : shape.opacity;
         const properties = {
           key,
@@ -35302,6 +35346,10 @@ var FeedMap = class {
         });
       })
     });
+    ahead.setData({
+      type: "FeatureCollection",
+      features: this.content.shapes.flatMap((drawn) => drawn.shape.ahead && drawn.selects === selected ? this.wayAhead(drawn) : [])
+    });
     areas.setData({
       type: "FeatureCollection",
       features: this.content.areas.map(({ area, color: color3 }) => ({
@@ -35316,6 +35364,20 @@ var FeedMap = class {
     const entry = this.markers.get(owner);
     if (entry) entry.trailDrawnAt = entry.position;
     return entry?.glide ? cutTrail(path, entry.glide, entry.position) : { path, kept: path.length };
+  }
+  /** A way ahead from where its point's marker is drawn, and a dot for each stop on it. */
+  wayAhead({ selects, shape, color: color3 }) {
+    if (shape.geometry.type !== "line") return [];
+    const entry = this.markers.get(selects);
+    if (entry) entry.trailDrawnAt = entry.position;
+    return shape.geometry.paths.flatMap(([start, ...stops]) => [
+      {
+        type: "Feature",
+        geometry: { type: "LineString", coordinates: [entry?.position ?? start, ...stops] },
+        properties: { color: color3 }
+      },
+      { type: "Feature", geometry: { type: "MultiPoint", coordinates: stops }, properties: { color: color3 } }
+    ]);
   }
   click(event) {
     if (event.originalEvent.target?.closest?.(".feed-marker")) return;
@@ -35417,6 +35479,7 @@ var MapFeedCard = class extends i4 {
     /** The configuration as written, for the height's and the scroll indicator's options. */
     this.config = {};
     this.selected = null;
+    this.folded = true;
     /** The row whose details are unfolded in the list: the selected one, once its details are there. */
     this.unfolded = null;
     /** The selected row has waited long enough for its details. */
@@ -35563,6 +35626,7 @@ var MapFeedCard = class extends i4 {
     if (this.selected && !this.view?.items.has(this.selected)) {
       this.selected = null;
       this.featured = null;
+      this.folded = true;
     }
     const point = this.selected ? this.view?.items.get(this.selected)?.point : void 0;
     if (point?.detailAction && this.hass) {
@@ -35690,18 +35754,40 @@ var MapFeedCard = class extends i4 {
   }
   /** The selected item's details from the card's bottom, over the list too, or in a panel over the side of a wide map. */
   sheet(selected, place) {
+    const input = this.detailsInput(selected);
+    const foldable = !this.options.list && hasMore(input);
+    const folded = foldable && this.folded;
+    const label = this.text(folded ? "common.unfold_details" : "common.fold_details");
+    const up2 = folded === (place === "sheet");
     return b2`<div class="over ${place}" role="region" aria-label=${selected.item.name}>
             <div class="over-body look-scroll">
-                <button class="round close" @click=${() => this.select(null)} aria-label=${this.text("common.close_details")}>
-                    <ha-icon icon="mdi:close"></ha-icon>
-                </button>
-                ${this.details(selected)}
+                <div class="over-buttons">
+                    ${foldable ? b2`<button
+                                  class="round fold"
+                                  title=${label}
+                                  aria-label=${label}
+                                  aria-expanded=${folded ? "false" : "true"}
+                                  @click=${() => this.fold(!folded)}
+                              >
+                                  <ha-icon icon=${up2 ? "mdi:chevron-up" : "mdi:chevron-down"}></ha-icon>
+                              </button>` : A}
+                    <button class="round" @click=${() => this.select(null)} aria-label=${this.text("common.close_details")}>
+                        <ha-icon icon="mdi:close"></ha-icon>
+                    </button>
+                </div>
+                ${renderDetails({ ...input, folded })}
             </div>
         </div>`;
   }
+  fold(folded) {
+    this.folded = folded;
+    this.featured = null;
+  }
   details(selected, row) {
-    return renderDetails({
-      row,
+    return renderDetails({ ...this.detailsInput(selected), row });
+  }
+  detailsInput(selected) {
+    return {
       item: selected.item,
       point: selected.point,
       color: selected.color,
@@ -35713,7 +35799,7 @@ var MapFeedCard = class extends i4 {
         if (image) this.renderRoot.querySelector(".over-body")?.scrollTo({ top: 0 });
       },
       text: (key, values) => this.text(key, values)
-    });
+    };
   }
   renderList(view) {
     const entries = sortRows(
@@ -35978,6 +36064,7 @@ var MapFeedCard = class extends i4 {
     this.selectedAt = Date.now();
     this.selected = key;
     this.featured = null;
+    if (key === null) this.folded = true;
     this.revealSelected = key !== null;
     this.map?.tapped();
     this.renderRoot.querySelector(".over-body")?.scrollTo({ top: 0 });
@@ -36084,7 +36171,7 @@ var MapFeedCard = class extends i4 {
           name: shape.name || owner?.point.name || ""
         };
         view.content.shapes.push(drawn);
-        extent.push(...shapePositions(shape));
+        if (!shape.selectedOnly) extent.push(...shapePositions(shape));
         if (!owner) {
           if (selectable) view.items.set(key, { item: shape, point: null, color: drawn.color, feed, list });
           ownColours = true;
@@ -36716,7 +36803,8 @@ MapFeedCard.styles = [
                 border-radius: 12px;
                 box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
             }
-            .close {
+            .over-buttons {
+                display: flex;
                 float: inline-end;
                 margin: -4px -6px 0 8px;
             }
@@ -37074,6 +37162,9 @@ __decorateClass([
 __decorateClass([
   r5()
 ], MapFeedCard.prototype, "selected", 2);
+__decorateClass([
+  r5()
+], MapFeedCard.prototype, "folded", 2);
 __decorateClass([
   r5()
 ], MapFeedCard.prototype, "featured", 2);

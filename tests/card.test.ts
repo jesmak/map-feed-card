@@ -139,6 +139,7 @@ describe("map-feed-card", () => {
         const states = { "sensor.trains": feedState("sensor.trains", [trainFeature()]) };
         const card = await mount({ entities: ["sensor.trains"] }, states);
         (card as unknown as { select(key: string): void }).select("sensor.trains|train:2026-09-14/8");
+        card["fold"](false);
         await card.updateComplete;
         await new Promise((resolve) => setTimeout(resolve));
         await card.updateComplete;
@@ -270,6 +271,7 @@ describe("map-feed-card", () => {
             { "sensor.aircraft": feedState("sensor.aircraft", [aircraftFeature()]) },
         );
         (card as unknown as { select(key: string): void }).select("sensor.aircraft|aircraft:4ca8e1");
+        card["fold"](false);
         await card.updateComplete;
         const link = card.shadowRoot!.querySelector<HTMLAnchorElement>("a.picture")!;
         expect(link.getAttribute("href")).toBe("https://example.org/photos/a320");
@@ -584,6 +586,16 @@ describe("map-feed-card", () => {
                 [27.17012, 60.53044],
             ]);
             // Still drawn.
+            expect(drawn.updates.at(-1)!.shapes).toHaveLength(1);
+        });
+
+        it("leaves what is drawn only for a selected point out of the framing", async () => {
+            const trail = roadworkLine({ point: "ship:230113940", selected_only: true });
+            await mount({ entities: ["sensor.ships"] }, { "sensor.ships": feedState("sensor.ships", [shipFeature(), trail]) });
+            expect(drawn.bounds).toEqual([
+                [27.17012, 60.53044],
+                [27.17012, 60.53044],
+            ]);
             expect(drawn.updates.at(-1)!.shapes).toHaveLength(1);
         });
 
@@ -908,7 +920,7 @@ describe("the details", () => {
     });
 
     it.each<[string, (card: Card) => void]>([
-        ["its button", (card) => card.shadowRoot!.querySelector<HTMLButtonElement>(".sheet .close")!.click()],
+        ["its button", (card) => card.shadowRoot!.querySelector<HTMLButtonElement>(".sheet [aria-label='Close details']")!.click()],
         [
             // The focus stays on what was tapped, under the sheet.
             "Escape from anywhere in the card",
@@ -935,6 +947,49 @@ describe("the details", () => {
         expect(drawn.updates.at(-1)?.selected).toBeNull();
     });
 
+    it("opens folded without a list, stays unfolded from item to item, and is folded again after closing", async () => {
+        const states = { "sensor.trains": feedState("sensor.trains", [trainFeature(), { ...trainFeature(), id: "train:9" }]) };
+        const card = await mount({ entities: ["sensor.trains"] }, states);
+        const [one, other] = [...card["view"]!.items.keys()];
+        const sheet = async () => {
+            await card.updateComplete;
+            const root = card.shadowRoot!;
+            return [".head", ".status", ".notices"].map((part) => !!root.querySelector(`.sheet ${part}`));
+        };
+        card["select"](one!);
+        expect(await sheet()).toEqual([true, true, false]);
+        card.shadowRoot!.querySelector<HTMLButtonElement>(".sheet .fold")!.click();
+        expect(await sheet()).toEqual([true, true, true]);
+        card["select"](other!);
+        expect(await sheet()).toEqual([true, true, true]);
+        card["select"](null);
+        card["select"](one!);
+        expect(await sheet()).toEqual([true, true, false]);
+    });
+
+    it("opens folded again after its item has left the feed", async () => {
+        const states = (features: unknown[]) => ({ "sensor.trains": feedState("sensor.trains", features) });
+        const other = { ...trainFeature(), id: "train:9" };
+        const card = await mount({ entities: ["sensor.trains"] }, states([trainFeature(), other]));
+        card["select"](first(card));
+        card["fold"](false);
+        card.hass = hass(states([other]));
+        await card.updateComplete;
+        card["select"](first(card));
+        await card.updateComplete;
+        expect(card.shadowRoot!.querySelector(".sheet .head")).not.toBeNull();
+        expect(card.shadowRoot!.querySelector(".sheet .notices")).toBeNull();
+    });
+
+    it("has no button to fold details that are only a title and a line", async () => {
+        const bare = trainFeature({ notices: [], detail_action: undefined });
+        const card = await mount({ entities: ["sensor.trains"] }, { "sensor.trains": feedState("sensor.trains", [bare]) });
+        card["select"](first(card));
+        await card.updateComplete;
+        expect(card.shadowRoot!.querySelector(".sheet .head")).not.toBeNull();
+        expect(card.shadowRoot!.querySelector(".sheet .fold")).toBeNull();
+    });
+
     it("starts another item's details from their top, and shows that item clear of the sheet", async () => {
         const states = { "sensor.trains": feedState("sensor.trains", [trainFeature(), { ...trainFeature(), id: "train:9" }]) };
         const card = await mount({ entities: ["sensor.trains"] }, states);
@@ -955,6 +1010,7 @@ describe("the details", () => {
         const card = await mount({ entities: ["sensor.cameras"] }, { "sensor.cameras": feedState("sensor.cameras", [cameraFeature()]) });
         card["wide"] = wide;
         card["select"](first(card));
+        card["fold"](false);
         await card.updateComplete;
         const details = card.shadowRoot!.querySelector(part)!;
         const scrollTo = vi.spyOn(details.querySelector(".over-body")!, "scrollTo");

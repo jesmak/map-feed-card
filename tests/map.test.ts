@@ -284,7 +284,7 @@ describe("gliding markers", () => {
     const trailDrawn = () =>
         (
             sources["feed-shapes"].data as { features: Array<{ geometry: { coordinates: LngLat[][] } }> }
-        ).features[0].geometry.coordinates.map((path) => path.map(([lon, lat]) => [+lon.toFixed(6), +lat.toFixed(6)]));
+        ).features[0]?.geometry.coordinates.map((path) => path.map(([lon, lat]) => [+lon.toFixed(6), +lat.toFixed(6)]));
 
     it("starts a new glide from where the marker is when a report comes before the last glide has ended", async () => {
         const map = await feedMap();
@@ -400,6 +400,64 @@ describe("gliding markers", () => {
         expect(drawn()[0].geometry.coordinates).toEqual([[before, A, B]]);
     });
 
+    it("draws the way ahead only of the selected point, from its gliding marker, with a dot for each stop", async () => {
+        const map = await feedMap();
+        const stops: LngLat[] = [
+            [25.5, 60.1],
+            [26.0, 60.2],
+        ];
+        const ahead = (from: LngLat): DrawnShape[] => [
+            {
+                key: "ahead",
+                selects: "a",
+                shape: {
+                    ...shape({ type: "line", paths: [[from, ...stops]], colors: null, opacities: null }),
+                    ahead: true,
+                    selectedOnly: true,
+                },
+                color: "#1565c0",
+                name: "",
+            },
+        ];
+        const drawn = () =>
+            (sources["feed-ahead"].data as { features: Array<{ geometry: { type: string; coordinates: unknown } }> }).features.map(
+                ({ geometry }) => [geometry.type, geometry.coordinates],
+            );
+        map.update({ ...content(A, 0, true, ahead(A)), selected: "a" });
+        now = 15_000;
+        map.update({ ...content(B, 15_000, true, ahead(B)), selected: "a" });
+        frameAt(22_500);
+        expect(drawn()).toEqual([
+            ["LineString", [[25.05, 60.0], ...stops]],
+            ["MultiPoint", stops],
+        ]);
+        expect((sources["feed-shapes"].data as { features: unknown[] }).features).toEqual([]);
+        map.update(content(B, 15_000, true, ahead(B)));
+        expect(drawn()).toEqual([]);
+    });
+
+    it("draws a line that is only for the selected point only while the point is selected", async () => {
+        const map = await feedMap();
+        const trail = { ...shape({ type: "line", paths: [[[24.9, 60.0], A]], colors: null, opacities: null }), selectedOnly: true };
+        const shapes: DrawnShape[] = [{ key: "trail", selects: "a", shape: trail, color: "#1565c0", name: "" }];
+        map.update(content(A, 0, true, shapes));
+        expect(trailDrawn()).toBeUndefined();
+        map.update({ ...content(A, 0, true, shapes), selected: "a" });
+        expect(trailDrawn()).toEqual([[[24.9, 60.0], A]]);
+    });
+
+    it("redraws nothing for a hidden trail while its marker glides", async () => {
+        const map = await feedMap();
+        const hidden = (...path: LngLat[]) => trailTo(...path).map((line) => ({ ...line, shape: { ...line.shape, selectedOnly: true } }));
+        map.update(content(A, 0, true, hidden(A)));
+        now = 15_000;
+        map.update(content(B, 15_000, true, hidden(A, B)));
+        const before = sources["feed-shapes"].data;
+        frameAt(22_500);
+        expect(drawnAt(map)).toBe(where([25.05, 60.0]));
+        expect(sources["feed-shapes"].data).toBe(before);
+    });
+
     it("stops its frames when it is destroyed mid-glide", async () => {
         const map = await feedMap();
         map.update(content(A, 0));
@@ -430,6 +488,8 @@ function shape(geometry: FeedShape["geometry"]): FeedShape {
         geometry,
         pointId: "ship:230000001",
         dashed: false,
+        ahead: false,
+        selectedOnly: false,
     };
 }
 

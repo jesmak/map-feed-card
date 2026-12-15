@@ -8,7 +8,7 @@ import { customElement, property, query, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import maplibreCss from "maplibre-gl/dist/maplibre-gl.css?raw";
 
-import { DetailLoader, feedText, renderDetails, tagOf } from "./details";
+import { DetailLoader, feedText, hasMore, renderDetails, tagOf, type DetailsInput } from "./details";
 import "./editor";
 import {
     boundsOf,
@@ -187,6 +187,8 @@ export class MapFeedCard extends LitElement {
     /** The configuration as written, for the height's and the scroll indicator's options. */
     private config: CardConfig = {};
     @state() private selected: string | null = null;
+    /** Without a list, details open folded, and once unfolded stay so from item to item until they are closed. */
+    @state() private folded = true;
     /** The row whose details are unfolded in the list: the selected one, once its details are there. */
     private unfolded: string | null = null;
     private waitTimer?: ReturnType<typeof setTimeout>;
@@ -379,6 +381,7 @@ export class MapFeedCard extends LitElement {
         if (this.selected && !this.view?.items.has(this.selected)) {
             this.selected = null;
             this.featured = null;
+            this.folded = true;
         }
         const point = this.selected ? this.view?.items.get(this.selected)?.point : undefined;
         if (point?.detailAction && this.hass) {
@@ -522,19 +525,48 @@ export class MapFeedCard extends LitElement {
 
     /** The selected item's details from the card's bottom, over the list too, or in a panel over the side of a wide map. */
     private sheet(selected: ViewItem, place: "sheet" | "side"): TemplateResult {
+        const input = this.detailsInput(selected);
+        const foldable = !this.options!.list && hasMore(input);
+        const folded = foldable && this.folded;
+        const label = this.text(folded ? "common.unfold_details" : "common.fold_details");
+        // The sheet grows up from the card's bottom, the panel down from the map's top.
+        const up = folded === (place === "sheet");
         return html`<div class="over ${place}" role="region" aria-label=${selected.item.name}>
             <div class="over-body look-scroll">
-                <button class="round close" @click=${() => this.select(null)} aria-label=${this.text("common.close_details")}>
-                    <ha-icon icon="mdi:close"></ha-icon>
-                </button>
-                ${this.details(selected)}
+                <div class="over-buttons">
+                    ${
+                        foldable
+                            ? html`<button
+                                  class="round fold"
+                                  title=${label}
+                                  aria-label=${label}
+                                  aria-expanded=${folded ? "false" : "true"}
+                                  @click=${() => this.fold(!folded)}
+                              >
+                                  <ha-icon icon=${up ? "mdi:chevron-up" : "mdi:chevron-down"}></ha-icon>
+                              </button>`
+                            : nothing
+                    }
+                    <button class="round" @click=${() => this.select(null)} aria-label=${this.text("common.close_details")}>
+                        <ha-icon icon="mdi:close"></ha-icon>
+                    </button>
+                </div>
+                ${renderDetails({ ...input, folded })}
             </div>
         </div>`;
     }
 
-    private details(selected: ViewItem, row?: Row): TemplateResult {
-        return renderDetails({
-            row,
+    private fold(folded: boolean): void {
+        this.folded = folded;
+        this.featured = null;
+    }
+
+    private details(selected: ViewItem, row: Row): TemplateResult {
+        return renderDetails({ ...this.detailsInput(selected), row });
+    }
+
+    private detailsInput(selected: ViewItem): DetailsInput {
+        return {
             item: selected.item,
             point: selected.point,
             color: selected.color,
@@ -547,7 +579,7 @@ export class MapFeedCard extends LitElement {
                 if (image) this.renderRoot.querySelector(".over-body")?.scrollTo({ top: 0 });
             },
             text: (key, values) => this.text(key, values),
-        });
+        };
     }
 
     private renderList(view: View | undefined): TemplateResult {
@@ -852,6 +884,7 @@ export class MapFeedCard extends LitElement {
         this.selectedAt = Date.now();
         this.selected = key;
         this.featured = null;
+        if (key === null) this.folded = true;
         this.revealSelected = key !== null;
         this.map?.tapped();
         this.renderRoot.querySelector(".over-body")?.scrollTo({ top: 0 });
@@ -976,7 +1009,8 @@ export class MapFeedCard extends LitElement {
                     name: shape.name || owner?.point.name || "",
                 };
                 view.content.shapes.push(drawn);
-                extent.push(...shapePositions(shape));
+                // What is drawn only while its point is selected, such as a way ahead, can reach across the country.
+                if (!shape.selectedOnly) extent.push(...shapePositions(shape));
                 if (!owner) {
                     if (selectable) view.items.set(key, { item: shape, point: null, color: drawn.color, feed, list });
                     ownColours = true;
@@ -1633,7 +1667,8 @@ export class MapFeedCard extends LitElement {
                 border-radius: 12px;
                 box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
             }
-            .close {
+            .over-buttons {
+                display: flex;
                 float: inline-end;
                 margin: -4px -6px 0 8px;
             }

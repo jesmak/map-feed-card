@@ -31,6 +31,8 @@
         "days_ago": "{n} d ago",
         "close_image": "Close the picture",
         "close_details": "Close details",
+        "unfold_details": "Show all details",
+        "fold_details": "Show less",
         "invalid_removed": "These options are no longer in use, {options}. Remove them. The README's section on upgrading tells more.",
         "invalid_rows": "Invalid rows. It must be a whole number of at least {min}.",
         "invalid_list_rows": "Invalid list_rows. It must be a whole number of at least 1.",

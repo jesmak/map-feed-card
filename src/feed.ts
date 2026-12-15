@@ -155,6 +155,10 @@ export interface FeedShape extends FeedItem {
     pointId: string;
     /** Drawn as a dashed line, and a polygon as a dashed outline without fill, so it stays in the background. */
     dashed: boolean;
+    /** The way ahead of its point: from the point through its coming stops, drawn only while the point is selected. */
+    ahead: boolean;
+    /** Drawn only while its point is selected. A way ahead always is. */
+    selectedOnly: boolean;
 }
 
 interface Feed {
@@ -325,11 +329,15 @@ function readShape(
     const props = propertiesOf(feature);
     const shapeGeometry = readShapeGeometry(geometry, props);
     if (!shapeGeometry) return null;
+    const pointId = identifier(props.point);
+    const ahead = props.ahead === true && shapeGeometry.type === "line" && pointId !== "";
     return {
         ...readItem(identifier(feature.id) || `shape:${index}`, props, "", sortProperties),
         geometry: shapeGeometry,
-        pointId: identifier(props.point),
+        pointId,
         dashed: props.dashed === true,
+        ahead,
+        selectedOnly: ahead || (props.selected_only === true && pointId !== ""),
     };
 }
 

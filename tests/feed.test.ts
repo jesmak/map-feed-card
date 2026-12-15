@@ -255,6 +255,25 @@ describe("readFeed: road features", () => {
         });
     });
 
+    it.each<[string, Record<string, unknown>, string, boolean, boolean]>([
+        ["a way ahead, which is only for its selected point", { ahead: true }, "line", true, true],
+        ["a line only for its selected point", { selected_only: true }, "line", false, true],
+        ["a way ahead without a point as an ordinary line", { ahead: true, point: undefined }, "line", false, false],
+        ["a line only for a point it doesn't name as an ordinary line", { selected_only: true, point: undefined }, "line", false, false],
+        ["a polygon as no way ahead", { ahead: true }, "polygon", false, false],
+    ])("reads %s", (_, properties, type, ahead, selectedOnly) => {
+        const ring = [
+            [27, 60],
+            [28, 60],
+            [28, 61],
+            [27, 60],
+        ];
+        const line = roadworkLine(properties);
+        const feature = type === "line" ? line : { ...line, geometry: { type: "Polygon", coordinates: [ring] } };
+        const [shape] = okFeed(feedState("sensor.roads", [feature])).shapes;
+        expect(shape).toMatchObject({ geometry: { type }, ahead, selectedOnly });
+    });
+
     it("reads multi-part polygons", () => {
         const ring = (lon: number, lat: number) => [
             [lon, lat],

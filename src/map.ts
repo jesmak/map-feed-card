@@ -101,6 +101,7 @@ const RECOVERY_THROTTLE_MS = 30_000;
 
 const SHAPES = "feed-shapes";
 const AREAS = "feed-areas";
+const AHEAD = "feed-ahead";
 /** The layers a tap can hit, polygons below lines. */
 const TAP_LAYERS = ["feed-dashed-fill", "feed-dashed", "feed-fill", "feed-line"];
 
@@ -143,7 +144,7 @@ export class FeedMap {
     private movedByHand = false;
     private frame?: number;
     private resizer?: ResizeObserver;
-    /** The points whose lines are trails cut at their gliding marker, by key. */
+    /** The points with a line that ends or begins at their gliding marker, by key. */
     private trailOwners = new Set<string>();
 
     constructor(
@@ -268,7 +269,11 @@ export class FeedMap {
     update(content: MapContent): void {
         this.content = content;
         if (!this.map) return;
-        this.trailOwners = new Set(content.shapes.filter(({ shape }) => shape.geometry.type === "line").map(({ selects }) => selects));
+        this.trailOwners = new Set(
+            content.shapes
+                .filter(({ shape, selects }) => shape.geometry.type === "line" && (!shape.selectedOnly || selects === content.selected))
+                .map(({ selects }) => selects),
+        );
         this.updateMarkers();
         this.updateLayers();
         this.updateAttribution();
@@ -502,6 +507,7 @@ export class FeedMap {
         if (!map || map.getSource(SHAPES)) return;
         map.addSource(SHAPES, { type: "geojson", data: emptyCollection() });
         map.addSource(AREAS, { type: "geojson", data: emptyCollection() });
+        map.addSource(AHEAD, { type: "geojson", data: emptyCollection() });
         map.addLayer({
             id: "feed-area",
             type: "line",
@@ -579,6 +585,26 @@ export class FeedMap {
                 "line-opacity": ["*", ["get", "fade"], ["case", ["get", "selected"], 1, ["get", "opacity"]]],
             },
         });
+        map.addLayer({
+            id: "feed-ahead",
+            type: "line",
+            source: AHEAD,
+            filter: ["==", ["geometry-type"], "LineString"],
+            layout: { "line-join": "round" },
+            paint: { "line-color": ["get", "color"], "line-width": 2.5, "line-dasharray": [3, 2] },
+        });
+        map.addLayer({
+            id: "feed-ahead-stops",
+            type: "circle",
+            source: AHEAD,
+            filter: ["==", ["geometry-type"], "Point"],
+            paint: {
+                "circle-color": "#ffffff",
+                "circle-radius": 4,
+                "circle-stroke-color": ["get", "color"],
+                "circle-stroke-width": 2.5,
+            },
+        });
         this.updateLayers();
     }
 
@@ -586,12 +612,14 @@ export class FeedMap {
         const map = this.map;
         const shapes = map?.getSource<GeoJSONSource>(SHAPES);
         const areas = map?.getSource<GeoJSONSource>(AREAS);
-        if (!shapes || !areas) return;
+        const ahead = map?.getSource<GeoJSONSource>(AHEAD);
+        if (!shapes || !areas || !ahead) return;
         const selected = this.content.selected;
         shapes.setData({
             type: "FeatureCollection",
             features: this.content.shapes.flatMap(({ key, selects, shape, color, name: shapeName }): Feature[] => {
                 const isSelected = selects === selected || key === selected;
+                if (shape.ahead || (shape.selectedOnly && !isSelected)) return [];
                 const opacity = shape.kind === "road.maintenance_track" ? shape.opacity * 0.5 : shape.opacity;
                 const properties = {
                     key,
@@ -634,6 +662,10 @@ export class FeedMap {
                 });
             }),
         });
+        ahead.setData({
+            type: "FeatureCollection",
+            features: this.content.shapes.flatMap((drawn) => (drawn.shape.ahead && drawn.selects === selected ? this.wayAhead(drawn) : [])),
+        });
         areas.setData({
             type: "FeatureCollection",
             features: this.content.areas.map(({ area, color }) => ({
@@ -649,6 +681,21 @@ export class FeedMap {
         const entry = this.markers.get(owner);
         if (entry) entry.trailDrawnAt = entry.position;
         return entry?.glide ? cutTrail(path, entry.glide, entry.position) : { path, kept: path.length };
+    }
+
+    /** A way ahead from where its point's marker is drawn, and a dot for each stop on it. */
+    private wayAhead({ selects, shape, color }: DrawnShape): Feature[] {
+        if (shape.geometry.type !== "line") return [];
+        const entry = this.markers.get(selects);
+        if (entry) entry.trailDrawnAt = entry.position;
+        return shape.geometry.paths.flatMap(([start, ...stops]): Feature[] => [
+            {
+                type: "Feature",
+                geometry: { type: "LineString", coordinates: [entry?.position ?? start!, ...stops] },
+                properties: { color },
+            },
+            { type: "Feature", geometry: { type: "MultiPoint", coordinates: stops }, properties: { color } },
+        ]);
     }
 
     private click(event: MapLayerMouseEvent): void {

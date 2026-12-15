@@ -422,6 +422,32 @@ without it. A line with a position the card can't read, or with a part of fewer 
 as every entry after it would be out of step. An entry of `opacities` that isn't a number counts as 1, and one outside
 0–1 as the nearer of the two. Dashed lines and polygons ignore both. The line is still one item, tapped, selected and named as a whole.
 
+A line or polygon that belongs to a point MAY have `selected_only: true`. The card then draws it only while the point is
+selected, and leaves it out when it frames the map by the feed's items. It is for lines that would cover each other,
+such as the trails of trains on the same track. Without `point` it has no effect.
+
+A line MAY be the way ahead of its point, with `ahead: true` and the point's id in `point`, such as a train's coming
+stops. Its first position is the point's, and each one after it a stop, in order. The card draws it only while the point
+is selected, as a dashed line from the point's marker with a dot at each stop, and leaves it out when it frames the map
+by the feed's items. `dashed`, `colors`, `opacities` and `opacity` have no effect on it, and without `point` it is drawn
+like any other line.
+
+```json
+{
+  "type": "Feature",
+  "id": "train:2026-09-14/8/ahead",
+  "geometry": {
+    "type": "LineString",
+    "coordinates": [
+      [27.3, 60.9],
+      [26.7, 60.87],
+      [25.66, 60.98]
+    ]
+  },
+  "properties": { "kind": "train.long_distance", "point": "train:2026-09-14/8", "ahead": true }
+}
+```
+
 Lines with thousands of points make a feed large. Sources SHOULD simplify them to what a map shows, for
 example with the Douglas–Peucker algorithm and a tolerance of 10–20 metres.
 

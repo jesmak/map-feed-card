@@ -31,6 +31,8 @@
         "days_ago": "{n} pv sitten",
         "close_image": "Sulje kuva",
         "close_details": "Sulje tiedot",
+        "unfold_details": "Näytä kaikki tiedot",
+        "fold_details": "Näytä vähemmän",
         "invalid_removed": "Nämä asetukset eivät ole enää käytössä, {options}. Poista ne. Lisätietoja README:n päivitysosiosta.",
         "invalid_rows": "Virheellinen rows. Sen on oltava kokonaisluku, vähintään {min}.",
         "invalid_list_rows": "Virheellinen list_rows. Sen on oltava kokonaisluku, vähintään 1.",

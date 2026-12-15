@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { besidesRow, delayText, formatAge, groups, speedText, statusLine, titleIsSubtitle, type Text } from "../src/details";
+import {
+    besidesRow,
+    delayText,
+    formatAge,
+    groups,
+    hasMore,
+    type ActionRows,
+    speedText,
+    statusLine,
+    titleIsSubtitle,
+    type Text,
+} from "../src/details";
 import type { FeedPoint } from "../src/feed";
 import en from "../src/localize/languages/en.json";
 import fi from "../src/localize/languages/fi.json";
@@ -111,6 +122,24 @@ describe("details under a list row", () => {
             "50 min ago",
         ]);
         expect(besidesRow({ title: "Reed Bay", text: "Lakeside", value: "" }, hotspot)).toContain(hotspot.subtitle);
+    });
+});
+
+describe("folded details", () => {
+    const loaded: ActionRows = { status: "loaded", rows: [{ label: "Wagons", value: "7", unit: "" }] };
+    it.each<[string, Partial<FeedPoint>, ActionRows | undefined, boolean]>([
+        ["nothing more than a title that is the subtitle", {}, undefined, false],
+        ["rows of its own", { details: [{ label: "Passed", value: "Kouvola", unit: "" }] }, undefined, true],
+        ["a notice", { notices: ["Delayed by track works"] }, undefined, true],
+        ["a subtitle the status hides", { name: "Karelia" }, undefined, true],
+        ["only a subtitle, shown in place of a status", { kind: "road.camera", name: "Karelia" }, undefined, false],
+        ["rows being looked up", {}, { status: "loading" }, true],
+        ["rows that were looked up", {}, loaded, true],
+        ["a look-up that found none", {}, { status: "loaded", rows: [] }, false],
+    ])("leave out, or not, with %s", (_, overrides, actionRows, more) => {
+        const item = point(overrides);
+        const input = { item, point: item, color: "#1565c0", thresholds: [3, 10] as const, featured: null, onImage: () => {}, text };
+        expect(hasMore({ ...input, actionRows })).toBe(more);
     });
 });
 
