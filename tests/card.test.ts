@@ -928,7 +928,7 @@ describe("the details", () => {
         const [one, other] = [...card["view"]!.items.keys()];
         card["select"](one!);
         await card.updateComplete;
-        const scrollTo = vi.spyOn(card.shadowRoot!.querySelector(".sheet")!, "scrollTo");
+        const scrollTo = vi.spyOn(card.shadowRoot!.querySelector(".sheet .over-body")!, "scrollTo");
         card["select"](other!);
         await card.updateComplete;
         expect(scrollTo).toHaveBeenCalledWith({ top: 0 });
@@ -944,7 +944,7 @@ describe("the details", () => {
         card["select"](first(card));
         await card.updateComplete;
         const details = card.shadowRoot!.querySelector(part)!;
-        const scrollTo = vi.spyOn(details, "scrollTo");
+        const scrollTo = vi.spyOn(details.querySelector(".over-body")!, "scrollTo");
         details.querySelector<HTMLButtonElement>("button.picture")!.click();
         await card.updateComplete;
         expect(details.querySelector(".featured")).not.toBeNull();

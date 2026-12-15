@@ -35691,10 +35691,12 @@ var MapFeedCard = class extends i4 {
   /** The selected item's details from the card's bottom, over the list too, or in a panel over the side of a wide map. */
   sheet(selected, place) {
     return b2`<div class="over ${place}" role="region" aria-label=${selected.item.name}>
-            <button class="round close" @click=${() => this.select(null)} aria-label=${this.text("common.close_details")}>
-                <ha-icon icon="mdi:close"></ha-icon>
-            </button>
-            ${this.details(selected)}
+            <div class="over-body look-scroll">
+                <button class="round close" @click=${() => this.select(null)} aria-label=${this.text("common.close_details")}>
+                    <ha-icon icon="mdi:close"></ha-icon>
+                </button>
+                ${this.details(selected)}
+            </div>
         </div>`;
   }
   details(selected, row) {
@@ -35708,7 +35710,7 @@ var MapFeedCard = class extends i4 {
       featured: this.featured,
       onImage: (image) => {
         this.featured = image;
-        if (image) this.renderRoot.querySelector(".over")?.scrollTo({ top: 0 });
+        if (image) this.renderRoot.querySelector(".over-body")?.scrollTo({ top: 0 });
       },
       text: (key, values) => this.text(key, values)
     });
@@ -35836,7 +35838,7 @@ var MapFeedCard = class extends i4 {
   fillRowsSoon() {
     cancelAnimationFrame(this.frame ?? 0);
     this.frame = requestAnimationFrame(() => {
-      markBar(this, this.renderRoot.querySelector(".list"));
+      markBar(this, this.renderRoot.querySelector(".look-scroll"));
       this.measureList();
       this.fillRows();
     });
@@ -35977,7 +35979,7 @@ var MapFeedCard = class extends i4 {
     this.featured = null;
     this.revealSelected = key !== null;
     this.map?.tapped();
-    this.renderRoot.querySelector(".over")?.scrollTo({ top: 0 });
+    this.renderRoot.querySelector(".over-body")?.scrollTo({ top: 0 });
   }
   /**
    * Keeps the selected row in view while it unfolds, as one motion with the fold: the row stays where it was tapped,
@@ -36335,11 +36337,11 @@ MapFeedCard.styles = [
                 flex: 1 1 0;
                 min-height: ${LIST_MIN_PX - LIST_END_PX}px;
             }
-            .no-bar .look-scroll::-webkit-scrollbar-thumb {
+            .no-bar .list::-webkit-scrollbar-thumb {
                 background: transparent;
             }
             @supports not selector(::-webkit-scrollbar) {
-                .no-bar .look-scroll {
+                .no-bar .list {
                     scrollbar-color: transparent transparent;
                 }
             }
@@ -36676,20 +36678,21 @@ MapFeedCard.styles = [
                 position: absolute;
                 z-index: 4;
                 box-sizing: border-box;
-                overflow-y: auto;
-                padding: 12px var(--look-pad) 16px;
+                display: flex;
+                padding: 8px var(--look-pad) 16px;
                 background: var(--card-background-color, #fff);
-                scrollbar-color: auto;
             }
-            .over::-webkit-scrollbar {
-                width: 4px;
+            /* Inside the card's padding, so the bar ends with the details and clear of the corners. The close button and the
+               pictures' focus rings reach 4 px past the details, and the scroller clips them. */
+            .over-body {
+                flex: 1 1 0;
+                min-width: 0;
+                padding-block-start: 4px;
+                margin-inline-start: -4px;
+                padding-inline-start: 4px;
             }
-            .over::-webkit-scrollbar-thumb {
-                border-radius: 999px;
-                background: color-mix(in srgb, var(--secondary-text-color) 45%, transparent);
-            }
-            .over::-webkit-scrollbar-thumb:hover {
-                background: var(--secondary-text-color);
+            .over-body::-webkit-scrollbar-track {
+                margin-block-start: 4px;
             }
             .sheet {
                 inset: auto 0 0;

@@ -523,10 +523,12 @@ export class MapFeedCard extends LitElement {
     /** The selected item's details from the card's bottom, over the list too, or in a panel over the side of a wide map. */
     private sheet(selected: ViewItem, place: "sheet" | "side"): TemplateResult {
         return html`<div class="over ${place}" role="region" aria-label=${selected.item.name}>
-            <button class="round close" @click=${() => this.select(null)} aria-label=${this.text("common.close_details")}>
-                <ha-icon icon="mdi:close"></ha-icon>
-            </button>
-            ${this.details(selected)}
+            <div class="over-body look-scroll">
+                <button class="round close" @click=${() => this.select(null)} aria-label=${this.text("common.close_details")}>
+                    <ha-icon icon="mdi:close"></ha-icon>
+                </button>
+                ${this.details(selected)}
+            </div>
         </div>`;
     }
 
@@ -542,7 +544,7 @@ export class MapFeedCard extends LitElement {
             onImage: (image) => {
                 this.featured = image;
                 // The picture opens at the top of the details, so they are scrolled there to show it.
-                if (image) this.renderRoot.querySelector(".over")?.scrollTo({ top: 0 });
+                if (image) this.renderRoot.querySelector(".over-body")?.scrollTo({ top: 0 });
             },
             text: (key, values) => this.text(key, values),
         });
@@ -699,7 +701,7 @@ export class MapFeedCard extends LitElement {
     private fillRowsSoon(): void {
         cancelAnimationFrame(this.frame ?? 0);
         this.frame = requestAnimationFrame(() => {
-            markBar(this, this.renderRoot.querySelector<HTMLElement>(".list"));
+            markBar(this, this.renderRoot.querySelector<HTMLElement>(".look-scroll"));
             this.measureList();
             this.fillRows();
         });
@@ -851,7 +853,7 @@ export class MapFeedCard extends LitElement {
         this.featured = null;
         this.revealSelected = key !== null;
         this.map?.tapped();
-        this.renderRoot.querySelector(".over")?.scrollTo({ top: 0 });
+        this.renderRoot.querySelector(".over-body")?.scrollTo({ top: 0 });
     }
 
     /**
@@ -1252,11 +1254,11 @@ export class MapFeedCard extends LitElement {
                 flex: 1 1 0;
                 min-height: ${LIST_MIN_PX - LIST_END_PX}px;
             }
-            .no-bar .look-scroll::-webkit-scrollbar-thumb {
+            .no-bar .list::-webkit-scrollbar-thumb {
                 background: transparent;
             }
             @supports not selector(::-webkit-scrollbar) {
-                .no-bar .look-scroll {
+                .no-bar .list {
                     scrollbar-color: transparent transparent;
                 }
             }
@@ -1593,20 +1595,21 @@ export class MapFeedCard extends LitElement {
                 position: absolute;
                 z-index: 4;
                 box-sizing: border-box;
-                overflow-y: auto;
-                padding: 12px var(--look-pad) 16px;
+                display: flex;
+                padding: 8px var(--look-pad) 16px;
                 background: var(--card-background-color, #fff);
-                scrollbar-color: auto;
             }
-            .over::-webkit-scrollbar {
-                width: 4px;
+            /* Inside the card's padding, so the bar ends with the details and clear of the corners. The close button and the
+               pictures' focus rings reach 4 px past the details, and the scroller clips them. */
+            .over-body {
+                flex: 1 1 0;
+                min-width: 0;
+                padding-block-start: 4px;
+                margin-inline-start: -4px;
+                padding-inline-start: 4px;
             }
-            .over::-webkit-scrollbar-thumb {
-                border-radius: 999px;
-                background: color-mix(in srgb, var(--secondary-text-color) 45%, transparent);
-            }
-            .over::-webkit-scrollbar-thumb:hover {
-                background: var(--secondary-text-color);
+            .over-body::-webkit-scrollbar-track {
+                margin-block-start: 4px;
             }
             .sheet {
                 inset: auto 0 0;
