@@ -329,7 +329,7 @@ describe("gliding markers", () => {
         frameAt(22_500);
         // Half way from A to B: the trail ends there, already blending towards B's colour.
         expect(pieces()).toHaveLength(7);
-        expect(pieces()[0]).toEqual([[24.9, 25], "#ff0000", 1, "round"]);
+        expect(pieces()[0]).toEqual([[24.9, 25, 25.004], "#ff0000", 1, "round"]);
         expect(pieces().at(-1)).toEqual([[25.042, 25.05], "#1500ea", 1, "round"]);
     });
 
@@ -436,6 +436,30 @@ describe("gliding markers", () => {
         expect(drawn()).toEqual([]);
     });
 
+    it("draws a way ahead along a street through where the point was reported, with dots only at its stops", async () => {
+        const map = await feedMap();
+        const corner: LngLat = [25.2, 60.0];
+        const stop: LngLat = [25.2, 60.1];
+        const way: DrawnShape = {
+            key: "ahead",
+            selects: "a",
+            shape: {
+                ...shape({ type: "line", paths: [[B, corner, stop]], colors: null, opacities: null }),
+                ahead: true,
+                selectedOnly: true,
+                stops: [stop],
+            },
+            color: "#1565c0",
+            name: "",
+        };
+        map.update({ ...content(A, 0, true, [way]), selected: "a" });
+        now = 15_000;
+        map.update({ ...content(B, 15_000, true, [way]), selected: "a" });
+        frameAt(22_500);
+        const drawn = (sources["feed-ahead"].data as { features: Array<{ geometry: { coordinates: unknown } }> }).features;
+        expect(drawn.map(({ geometry }) => geometry.coordinates)).toEqual([[[25.05, 60.0], B, corner, stop], [stop]]);
+    });
+
     it("draws a line that is only for the selected point only while the point is selected", async () => {
         const map = await feedMap();
         const trail = { ...shape({ type: "line", paths: [[[24.9, 60.0], A]], colors: null, opacities: null }), selectedOnly: true };
@@ -489,6 +513,7 @@ function shape(geometry: FeedShape["geometry"]): FeedShape {
         pointId: "ship:230000001",
         dashed: false,
         ahead: false,
+        stops: null,
         selectedOnly: false,
     };
 }

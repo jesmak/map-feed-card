@@ -432,6 +432,9 @@ is selected, as a dashed line from the point's marker with a dot at each stop, a
 by the feed's items. `dashed`, `colors`, `opacities` and `opacity` have no effect on it, and without `point` it is drawn
 like any other line.
 
+A way ahead that follows a street or a track has more positions than stops. It lists its stops in `stops`, as positions
+on the line, and the card puts its dots only there.
+
 ```json
 {
   "type": "Feature",

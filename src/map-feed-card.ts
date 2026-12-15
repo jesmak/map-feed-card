@@ -42,6 +42,7 @@ import {
 } from "./list-size";
 import { browserLanguage, translate } from "./localize/localize";
 import { lookHeader, lookPills, lookScroll, markBar } from "./look";
+import { ScrollFade, fadeStyles } from "./fade";
 import { FeedMap, type Covered, type DrawnArea, type DrawnPoint, type DrawnShape, type MapContent } from "./map";
 import { ensureToken, MapError } from "./map-tiles";
 import { readThemeColors } from "./map-theme";
@@ -308,6 +309,17 @@ export class MapFeedCard extends LitElement {
 
     private heightStyle(): string {
         return heightStyle(this.config, this.layout);
+    }
+
+    constructor() {
+        super();
+        // Fades the edges of what scrolls, the list and the details over the map. hide_scrollbar hides the bar with a style
+        // of its own, which keeps the bar's room.
+        new ScrollFade(
+            this,
+            () => this.renderRoot.querySelectorAll<HTMLElement>(".look-scroll"),
+            () => "both",
+        );
     }
 
     public connectedCallback(): void {
@@ -1167,6 +1179,7 @@ export class MapFeedCard extends LitElement {
         unsafeCSS(maplibreCss),
         lookHeader,
         lookScroll,
+        fadeStyles,
         lookPills,
         css`
             /* As tall as a sections view's grid rows make its cell, which a card held by them fills. */

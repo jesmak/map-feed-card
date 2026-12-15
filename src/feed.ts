@@ -157,6 +157,8 @@ export interface FeedShape extends FeedItem {
     dashed: boolean;
     /** The way ahead of its point: from the point through its coming stops, drawn only while the point is selected. */
     ahead: boolean;
+    /** The stops on a way ahead that follows a street or a track. Null when every position after its first is a stop. */
+    stops: LngLat[] | null;
     /** Drawn only while its point is selected. A way ahead always is. */
     selectedOnly: boolean;
 }
@@ -337,6 +339,7 @@ function readShape(
         pointId,
         dashed: props.dashed === true,
         ahead,
+        stops: ahead && Array.isArray(props.stops) ? readPath(props.stops) : null,
         selectedOnly: ahead || (props.selected_only === true && pointId !== ""),
     };
 }

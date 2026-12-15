@@ -981,6 +981,19 @@ describe("the details", () => {
         expect(card.shadowRoot!.querySelector(".sheet .notices")).toBeNull();
     });
 
+    it("fade at the edge they run on past, and so does the list", async () => {
+        vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(300);
+        vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
+        for (const list of [false, true]) {
+            const card = await mount({ entities: ["sensor.trains"], list }, trains);
+            if (!list) card["select"](first(card));
+            await card.updateComplete;
+            const scroller = card.shadowRoot!.querySelector(list ? ".list" : ".over-body")!;
+            expect([...scroller.classList]).toEqual(expect.arrayContaining(["fades", "fade-bottom"]));
+            expect(scroller.classList.contains("fade-top")).toBe(false);
+        }
+    });
+
     it("has no button to fold details that are only a title and a line", async () => {
         const bare = trainFeature({ notices: [], detail_action: undefined });
         const card = await mount({ entities: ["sensor.trains"] }, { "sensor.trains": feedState("sensor.trains", [bare]) });

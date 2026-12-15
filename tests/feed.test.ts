@@ -274,6 +274,18 @@ describe("readFeed: road features", () => {
         expect(shape).toMatchObject({ geometry: { type }, ahead, selectedOnly });
     });
 
+    it("reads the stops of a way ahead, and of nothing else", () => {
+        const stops = [[27.21, 60.61], "nowhere", [27.26, 60.66]];
+        const read = (properties: Record<string, unknown>) =>
+            okFeed(feedState("sensor.roads", [roadworkLine({ stops, ...properties })])).shapes[0]!.stops;
+        expect(read({ ahead: true })).toEqual([
+            [27.21, 60.61],
+            [27.26, 60.66],
+        ]);
+        expect(read({ ahead: true, stops: undefined })).toBeNull();
+        expect(read({})).toBeNull();
+    });
+
     it("reads multi-part polygons", () => {
         const ring = (lon: number, lat: number) => [
             [lon, lat],

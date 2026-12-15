@@ -927,6 +927,7 @@ function readShape(feature, geometry, index, sortProperties) {
     pointId,
     dashed: props.dashed === true,
     ahead,
+    stops: ahead && Array.isArray(props.stops) ? readPath(props.stops) : null,
     selectedOnly: ahead || props.selected_only === true && pointId !== ""
   };
 }
@@ -2847,6 +2848,135 @@ var lookPills = /* @__PURE__ */ (() => i`
         }
     }
 `)();
+
+// src/fade.ts
+var fadeStyles = i`
+    .fades {
+        --fade-length: min(24px, 25%);
+        scroll-padding-block: calc(var(--fade-top-offset, 0px) + var(--fade-length, 24px)) var(--fade-length, 24px);
+    }
+
+    .fade-top {
+        mask-image:
+            linear-gradient(
+                to bottom,
+                #000 var(--fade-top-offset, 0px),
+                transparent var(--fade-top-offset, 0px),
+                #000 calc(var(--fade-top-offset, 0px) + var(--fade-length, 24px))
+            ),
+            linear-gradient(#000, #000);
+    }
+
+    .fade-bottom {
+        mask-image: linear-gradient(to top, transparent, #000 var(--fade-length, 24px)), linear-gradient(#000, #000);
+    }
+
+    .fade-top.fade-bottom {
+        mask-image:
+            linear-gradient(
+                to bottom,
+                #000 var(--fade-top-offset, 0px),
+                transparent var(--fade-top-offset, 0px),
+                #000 calc(var(--fade-top-offset, 0px) + var(--fade-length, 24px)),
+                #000 calc(100% - var(--fade-length, 24px)),
+                transparent
+            ),
+            linear-gradient(#000, #000);
+    }
+
+    /*
+     * The fade stops short of the part's own scrollbar, which a second layer keeps whole. --look-bar is what the bar
+     * takes, from look.ts, and nothing in a card without it.
+     */
+    .fade-top,
+    .fade-bottom {
+        mask-size:
+            calc(100% - var(--look-bar, 0px)) 100%,
+            var(--look-bar, 0px) 100%;
+        mask-position:
+            0 0,
+            100% 0;
+        mask-repeat: no-repeat;
+    }
+
+    /* Over the card's own scrollbar style, whatever its selector. */
+    .scroll-hidden {
+        scrollbar-width: none !important;
+    }
+
+    .scroll-hidden::-webkit-scrollbar {
+        display: none;
+    }
+`;
+function markFade(part) {
+  const hidden = part.scrollHeight - part.clientHeight;
+  part.classList.toggle("fade-top", hidden > 1 && part.scrollTop > 1);
+  part.classList.toggle("fade-bottom", hidden > 1 && hidden - part.scrollTop > 1);
+}
+var onScroll = (event) => markFade(event.currentTarget);
+var ScrollFade = class {
+  constructor(host, parts, indicator) {
+    this.host = host;
+    this.parts = parts;
+    this.indicator = indicator;
+    /** Each followed part with the children whose size it watches. */
+    this.followed = /* @__PURE__ */ new Map();
+    this.resized = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver((entries) => {
+      for (const { target } of entries) {
+        const part = this.followed.has(target) ? target : target.parentElement;
+        if (part && this.followed.has(part)) {
+          markFade(part);
+        }
+      }
+    });
+    host.addController(this);
+  }
+  hostConnected() {
+    if (this.host.hasUpdated) {
+      this.follow();
+    }
+  }
+  hostUpdated() {
+    if (this.host.isConnected) {
+      this.follow();
+    }
+  }
+  hostDisconnected() {
+    for (const part of [...this.followed.keys()]) {
+      this.forget(part);
+    }
+  }
+  follow() {
+    const indicator = this.indicator();
+    const now = new Set(indicator === "scrollbar" ? [] : this.parts());
+    for (const part of [...this.followed.keys()]) {
+      if (!now.has(part)) {
+        this.forget(part);
+      }
+    }
+    for (const part of now) {
+      if (!this.followed.has(part)) {
+        part.addEventListener("scroll", onScroll, { passive: true });
+        this.resized?.observe(part);
+      }
+      part.classList.add("fades");
+      part.classList.toggle("scroll-hidden", indicator === "fade");
+      const before = this.followed.get(part) ?? [];
+      const children = [...part.children];
+      before.filter((child) => !children.includes(child)).forEach((child) => this.resized?.unobserve(child));
+      children.filter((child) => !before.includes(child)).forEach((child) => this.resized?.observe(child));
+      this.followed.set(part, children);
+      markFade(part);
+    }
+  }
+  forget(part) {
+    this.followed.get(part)?.forEach((child) => this.resized?.unobserve(child));
+    this.followed.delete(part);
+    part.removeEventListener("scroll", onScroll);
+    this.resized?.unobserve(part);
+    part.classList.remove("fades", "fade-top", "fade-bottom", "scroll-hidden");
+  }
+};
 
 // node_modules/maplibre-gl/dist/maplibre-gl.mjs
 /**
@@ -28950,19 +29080,26 @@ var maplibre_gl_worker_default = '/**\n* MapLibre GL JS\n* @license 3-Clause BSD
 var COLOR_STEP = 24;
 var OPACITY_STEP = 0.15;
 var MAX_STEPS = 6;
+var OPACITY_GRAIN = 0.05;
 function linePieces(path, colors, opacities) {
   const pieces = [];
+  let bend;
   const add = (from, to2, color3, opacity) => {
     const last = pieces[pieces.length - 1];
     if (last && last.color === color3 && last.opacity === opacity) last.path.push(to2);
-    else pieces.push({ path: [from, to2], color: color3, opacity });
+    else if (last && from === bend) {
+      const meet = between(from, to2, 0.5);
+      last.path.push(meet);
+      pieces.push({ path: [meet, to2], color: color3, opacity });
+    } else pieces.push({ path: [from, to2], color: color3, opacity });
   };
   for (let index = 1; index < path.length; index++) {
     const [from, to2] = [path[index - 1], path[index]];
+    bend = from;
     const [fromColor, toColor] = [colors[index - 1], colors[index]];
     const [fromOpacity, toOpacity] = [opacities[index - 1], opacities[index]];
     if (fromColor === toColor && fromOpacity === toOpacity) {
-      add(from, to2, toColor, toOpacity);
+      add(from, to2, toColor, grain(toOpacity));
       continue;
     }
     const [a4, b4] = [channels(fromColor), channels(toColor)];
@@ -28972,7 +29109,7 @@ function linePieces(path, colors, opacities) {
     for (let step = 0; step < steps; step++) {
       const end = step === steps - 1 ? to2 : between(from, to2, (step + 1) / steps);
       const middle = (step + 0.5) / steps;
-      add(start, end, mix(fromColor, toColor, middle), round(fromOpacity + (toOpacity - fromOpacity) * middle));
+      add(start, end, mix(fromColor, toColor, middle), grain(fromOpacity + (toOpacity - fromOpacity) * middle));
       start = end;
     }
   }
@@ -28981,8 +29118,8 @@ function linePieces(path, colors, opacities) {
 function between(from, to2, t6) {
   return [from[0] + (to2[0] - from[0]) * t6, from[1] + (to2[1] - from[1]) * t6];
 }
-function round(value) {
-  return Math.round(value * 100) / 100;
+function grain(opacity) {
+  return +(Math.round(opacity / OPACITY_GRAIN) * OPACITY_GRAIN).toFixed(2);
 }
 function mix(from, to2, t6) {
   if (from === to2) return to2;
@@ -35370,13 +35507,15 @@ var FeedMap = class {
     if (shape.geometry.type !== "line") return [];
     const entry = this.markers.get(selects);
     if (entry) entry.trailDrawnAt = entry.position;
-    return shape.geometry.paths.flatMap(([start, ...stops]) => [
+    const from = entry?.position;
+    const start = (reported) => !from ? [reported] : shape.stops ? [from, reported] : [from];
+    return shape.geometry.paths.flatMap(([first, ...rest]) => [
       {
         type: "Feature",
-        geometry: { type: "LineString", coordinates: [entry?.position ?? start, ...stops] },
+        geometry: { type: "LineString", coordinates: [...start(first), ...rest] },
         properties: { color: color3 }
       },
-      { type: "Feature", geometry: { type: "MultiPoint", coordinates: stops }, properties: { color: color3 } }
+      { type: "Feature", geometry: { type: "MultiPoint", coordinates: shape.stops ?? rest }, properties: { color: color3 } }
     ]);
   }
   click(event) {
@@ -35475,7 +35614,7 @@ function folding(root) {
 }
 var MapFeedCard = class extends i4 {
   constructor() {
-    super(...arguments);
+    super();
     /** The configuration as written, for the height's and the scroll indicator's options. */
     this.config = {};
     this.selected = null;
@@ -35517,6 +35656,11 @@ var MapFeedCard = class extends i4 {
       cancelAnimationFrame(this.followFrame ?? 0);
       this.selectedAt = 0;
     };
+    new ScrollFade(
+      this,
+      () => this.renderRoot.querySelectorAll(".look-scroll"),
+      () => "both"
+    );
   }
   /** Where the card's map is now, for the editor's button that saves its preview's view. */
   get mapView() {
@@ -36303,6 +36447,7 @@ MapFeedCard.styles = [
   r(maplibre_gl_default),
   lookHeader,
   lookScroll,
+  fadeStyles,
   lookPills,
   i`
             /* As tall as a sections view's grid rows make its cell, which a card held by them fills. */

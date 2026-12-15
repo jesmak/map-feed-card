@@ -141,7 +141,7 @@ so the wheel and a one-finger swipe over the map scroll the page. A hint over th
 
 **The details** of the item tapped open in a sheet from the bottom of the card, or in a panel over the map's side when
 the card is at least 640 pixels wide. The sheet is as tall as they are, leaving at least 96 pixels of the map clear above it, or half of a small
-card, and scrolls when they run past that. The map keeps the item in view clear of them, following it as it moves,
+card, and scrolls when they run past that, fading at the edge where they run on. The map keeps the item in view clear of them, following it as it moves,
 until the map is moved by hand. Tapping the item again shows it again. The × closes them, as do Escape and tapping the
 map. On a card without a list they open folded, with only the title and the line under it. The arrow beside the × unfolds and
 folds the rest, and unfolded details stay so from item to item until they are closed. The

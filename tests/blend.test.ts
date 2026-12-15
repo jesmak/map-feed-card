@@ -21,8 +21,8 @@ describe("a line's pieces", () => {
             [24, 24.1],
             [24.1, 24.2],
             [24.2, 24.3],
-            [24.3, 24.4],
-            [24.4, 24.8],
+            [24.3, 24.4, 24.6],
+            [24.6, 24.8],
         ]);
         expect(pieces[3]!.path[1]).toBe(B);
     });
@@ -34,8 +34,19 @@ describe("a line's pieces", () => {
 
     it("fades a stretch between two opacities, in one colour", () => {
         const pieces = linePieces([A, B], ["#abc", "#abc"], [0.4, 1]);
-        expect(pieces.map((piece) => piece.opacity)).toEqual([0.48, 0.63, 0.78, 0.93]);
+        expect(pieces.map((piece) => piece.opacity)).toEqual([0.5, 0.65, 0.8, 0.95]);
         expect(new Set(pieces.map((piece) => piece.color))).toEqual(new Set(["#abc"]));
+    });
+
+    it("fades over a winding line in a few pieces that never meet in a bend", () => {
+        const path = Array.from({ length: 101 }, (_, index): LngLat => [24 + index / 100, 60 + (index % 2) / 100]);
+        const opacities = path.map((_, index) => index / 100);
+        const pieces = linePieces(path, Array<string>(101).fill("#abc"), opacities);
+        expect(pieces).toHaveLength(21);
+        pieces.slice(1).forEach((piece, index) => {
+            expect(piece.path[0]).toBe(pieces[index]!.path.at(-1));
+            expect(path).not.toContain(piece.path[0]);
+        });
     });
 
     it("blends colours of different lengths, and keeps an alpha", () => {

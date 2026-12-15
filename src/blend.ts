@@ -17,24 +17,35 @@ export interface Piece {
 const COLOR_STEP = 24;
 const OPACITY_STEP = 0.15;
 const MAX_STEPS = 6;
+/** Opacities are drawn in steps of this, so a fade over many positions is a few pieces instead of one for each stretch. */
+const OPACITY_GRAIN = 0.05;
 
 /**
  * The pieces of `path`, each position with its colour and opacity. A stretch between two positions that differ blends
  * from one to the other, and stretches that come out alike are joined into one piece.
+ *
+ * See-through pieces are drawn with flat ends, which in a bend would leave a notch between them. So where the line bends
+ * from one piece to the next, the first goes round the bend and they meet in the middle of the straight part after it.
  */
 export function linePieces(path: LngLat[], colors: string[], opacities: number[]): Piece[] {
     const pieces: Piece[] = [];
+    let bend: LngLat | undefined;
     const add = (from: LngLat, to: LngLat, color: string, opacity: number) => {
         const last = pieces[pieces.length - 1];
         if (last && last.color === color && last.opacity === opacity) last.path.push(to);
-        else pieces.push({ path: [from, to], color, opacity });
+        else if (last && from === bend) {
+            const meet = between(from, to, 0.5);
+            last.path.push(meet);
+            pieces.push({ path: [meet, to], color, opacity });
+        } else pieces.push({ path: [from, to], color, opacity });
     };
     for (let index = 1; index < path.length; index++) {
         const [from, to] = [path[index - 1]!, path[index]!];
+        bend = from;
         const [fromColor, toColor] = [colors[index - 1]!, colors[index]!];
         const [fromOpacity, toOpacity] = [opacities[index - 1]!, opacities[index]!];
         if (fromColor === toColor && fromOpacity === toOpacity) {
-            add(from, to, toColor, toOpacity);
+            add(from, to, toColor, grain(toOpacity));
             continue;
         }
         const [a, b] = [channels(fromColor), channels(toColor)];
@@ -44,7 +55,7 @@ export function linePieces(path: LngLat[], colors: string[], opacities: number[]
         for (let step = 0; step < steps; step++) {
             const end = step === steps - 1 ? to : between(from, to, (step + 1) / steps);
             const middle = (step + 0.5) / steps;
-            add(start, end, mix(fromColor, toColor, middle), round(fromOpacity + (toOpacity - fromOpacity) * middle));
+            add(start, end, mix(fromColor, toColor, middle), grain(fromOpacity + (toOpacity - fromOpacity) * middle));
             start = end;
         }
     }
@@ -55,8 +66,8 @@ function between(from: LngLat, to: LngLat, t: number): LngLat {
     return [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
 }
 
-function round(value: number): number {
-    return Math.round(value * 100) / 100;
+function grain(opacity: number): number {
+    return +(Math.round(opacity / OPACITY_GRAIN) * OPACITY_GRAIN).toFixed(2);
 }
 
 /** The colour `t` of the way from one CSS hex colour to another, as #rrggbb, or #rrggbbaa when either has an alpha. */

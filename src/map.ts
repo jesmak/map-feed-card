@@ -688,13 +688,16 @@ export class FeedMap {
         if (shape.geometry.type !== "line") return [];
         const entry = this.markers.get(selects);
         if (entry) entry.trailDrawnAt = entry.position;
-        return shape.geometry.paths.flatMap(([start, ...stops]): Feature[] => [
+        const from = entry?.position;
+        // A line that follows a street goes through where the point was reported, which its gliding marker hasn't reached yet.
+        const start = (reported: LngLat) => (!from ? [reported] : shape.stops ? [from, reported] : [from]);
+        return shape.geometry.paths.flatMap(([first, ...rest]): Feature[] => [
             {
                 type: "Feature",
-                geometry: { type: "LineString", coordinates: [entry?.position ?? start!, ...stops] },
+                geometry: { type: "LineString", coordinates: [...start(first!), ...rest] },
                 properties: { color },
             },
-            { type: "Feature", geometry: { type: "MultiPoint", coordinates: stops }, properties: { color } },
+            { type: "Feature", geometry: { type: "MultiPoint", coordinates: shape.stops ?? rest }, properties: { color } },
         ]);
     }
 
