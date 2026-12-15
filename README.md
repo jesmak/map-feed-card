@@ -180,8 +180,9 @@ otherwise the map does.
 
 The card is held to a height by rows set in the layout tab of a sections view, or by `rows` or `height` where there is
 no layout tab. Without a list the map takes what the header leaves. With a list below it, the map keeps its own height
-and the list takes the rest. When there isn't room for both, the list gives way first, down to 120 pixels, and then the
-map, down to 180. The least the card can be held to depends on its parts:
+and the list takes the rest. A list with nothing in it takes only the room its text needs, and the map has the rest.
+When there isn't room for both, the list gives way first, down to 120 pixels, and then the map, down to 180. The least
+the card can be held to depends on its parts:
 
 | The card has                 | Least rows | Least `height` |
 | ---------------------------- | ---------- | -------------- |

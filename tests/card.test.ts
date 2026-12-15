@@ -882,6 +882,19 @@ describe("the details", () => {
         expect(parts(card)).toEqual(expected);
     });
 
+    it("doesn't judge the list's room while it is empty, as it is then only as tall as its text", async () => {
+        const card = await mount({ entities: ["sensor.trains"], list: true, grid_options: { rows: 12 } }, trains);
+        card.layout = "grid";
+        vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+        const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(420);
+        card["measureList"]();
+        card.hass = { ...card.hass!, states: { "sensor.trains": feedState("sensor.trains", []) } };
+        await card.updateComplete;
+        height.mockReturnValue(40);
+        card["measureList"]();
+        expect(card["compact"]).toBe(false);
+    });
+
     // Over the map, what is wrong with a feed it can't draw, and that there is nothing to show when there is neither.
     it.each<[string, string[], Record<string, ReturnType<typeof feedState>>, string[]]>([
         ["items to tap", ["sensor.trains"], trains, []],

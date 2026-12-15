@@ -35846,7 +35846,8 @@ var MapFeedCard = class extends i4 {
   /**
    * Whether the list under the map has room for details to unfold in it. Held to a height, the list's room is its own
    * height, which its rows don't change. Otherwise it grows with its rows up to `list_rows`, which is its room. A list
-   * beside the map is as tall as the map, and details always unfold there. A hidden card measures nothing.
+   * beside the map is as tall as the map, and details always unfold there. A hidden card measures nothing, and
+   * neither does a list without rows, which is only as tall as its text.
    */
   measureList() {
     const list = this.renderRoot.querySelector(".list");
@@ -35854,7 +35855,7 @@ var MapFeedCard = class extends i4 {
       this.compact = false;
       return;
     }
-    if (!list.clientWidth) return;
+    if (!list.clientWidth || !list.querySelector(".item")) return;
     const room = this.heightStyle() ? list.offsetHeight + LIST_END_PX : listHeight(this.config);
     this.compact = room < DETAILS_IN_LIST_MIN_PX;
   }
@@ -36302,24 +36303,20 @@ MapFeedCard.styles = [
             .wide .map-wrap {
                 flex: 3 1 0;
             }
-            /* Beside the map, the first row's text starts level with the map's top, so the list reaches up into the header's
-               padding by what the row has above its capitals. Without a header the map's top is the card's. */
+            /* Beside the map, the first row starts level with the map's top. Without a header that is the card's top, and the
+               list is as far from it as from the card's bottom. */
             .wide .list {
                 flex: 2 1 0;
                 min-height: 0;
-                margin-top: ${LIST_END_PX}px;
             }
-            .wide .header + .body > .list {
-                margin-top: -11px;
+            .wide .body:first-child > .list {
+                margin-top: ${LIST_END_PX}px;
             }
             .wide .rows {
                 padding-top: 0;
             }
             .wide .list::-webkit-scrollbar-track {
                 margin-top: 6px;
-            }
-            .wide .header + .body > .list::-webkit-scrollbar-track {
-                margin-top: 11px;
             }
             /* Held to a height, the map takes what is left. With the list under it the list does, and gives way first, down
                to its least, and only then the map. */
@@ -36336,6 +36333,14 @@ MapFeedCard.styles = [
             .held.with-list:not(.wide) .list {
                 flex: 1 1 0;
                 min-height: ${LIST_MIN_PX - LIST_END_PX}px;
+            }
+            /* A list with no rows takes only what its text needs, and the map the rest. */
+            .held.with-list:not(.wide, :has(.item)) .map-wrap {
+                flex: 1 0 ${MAP_MIN_PX}px;
+            }
+            .held.with-list:not(.wide, :has(.item)) .list {
+                flex: 0 1 auto;
+                min-height: 0;
             }
             .no-bar .list::-webkit-scrollbar-thumb {
                 background: transparent;
