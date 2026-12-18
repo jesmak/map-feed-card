@@ -61,6 +61,9 @@ export function startingSort(sort: string | null, lists: FeedList[]): string | n
     return lists.find((list) => list.defaultKey)?.defaultKey ?? null;
 }
 
+/** Kept between redraws, as making one takes longer than a sort. */
+let collator: { language: string; of: Intl.Collator } | undefined;
+
 export interface Sortable {
     item: FeedItem;
     list: FeedList;
@@ -72,7 +75,10 @@ export interface Sortable {
  */
 export function sortRows<T extends Sortable>(entries: T[], key: string | null, language: string): T[] {
     if (!key) return entries;
-    const collator = new Intl.Collator(language, { numeric: true, sensitivity: "base" });
+    if (collator?.language !== language) {
+        collator = { language, of: new Intl.Collator(language, { numeric: true, sensitivity: "base" }) };
+    }
+    const { of } = collator;
     const valued: Array<{ entry: T; value: SortValue; descending: boolean }> = [];
     const rest: T[] = [];
     for (const entry of entries) {
@@ -82,7 +88,7 @@ export function sortRows<T extends Sortable>(entries: T[], key: string | null, l
         else rest.push(entry);
     }
     valued.sort((a, b) => {
-        const order = compare(a.value, b.value, collator);
+        const order = compare(a.value, b.value, of);
         return a.descending ? -order : order;
     });
     return [...valued.map(({ entry }) => entry), ...rest];

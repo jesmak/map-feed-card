@@ -58,22 +58,22 @@ The card needs Home Assistant 2026.9.3 or newer. Home Assistant serves the map t
 
 ## Options
 
-| Name        | Type    | Description                                                                                                                                                                                                               | Default               |
-| ----------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| `type`      | string  | `custom:map-feed-card`                                                                                                                                                                                                    | required              |
-| `entities`  | list    | Map feed sensors, drawn on the same map, as entity ids or with their options below                                                                                                                                        | required              |
-| `title`     | string  | Shown in the card's header. With neither a title nor an icon the card has no header                                                                                                                                       |                       |
-| `icon`      | string  | An icon before the title, such as `mdi:train`                                                                                                                                                                             |                       |
-| `map_style` | string  | Home Assistant's map style, `default`, `colorful`, `natural`, `muted`, `gray` or `toner`                                                                                                                                  | `default`             |
-| `map_rows`  | number  | The map's height in rows of a sections view, from 3 to 12. The header takes one row more ([Sizes](#sizes))                                                                                                                | `5`                   |
-| `legend`    | boolean | Show what the colours mean, over the map                                                                                                                                                                                  | `true`                |
-| `toggles`   | boolean | Show a button for each feed over the map, which hides the feed from the map, the list and the legend with a tap, and shows it again. Only with more than one feed. A hidden feed is shown again when the page is reloaded | `true`                |
-| `list`      | boolean | Show the items as a list beside or below the map, the selected one opened in place                                                                                                                                        | `false`               |
-| `list_rows` | number  | The greatest height of a list below the map, in rows of a sections view, 1 or more, while the card's height follows its content. A longer list scrolls. Beside the map, the list is as tall as the map                    | `7`                   |
-| `sort`      | string  | The order the list starts in, one of the orders the feeds offer. With more than one, it can be changed on the card                                                                                                        |                       |
-| `latitude`  | number  | With `longitude` and `zoom`, the view the map opens in when no feed frames it. All three are needed. The editor's button fills them in from where its preview's map is                                                    | Home Assistant's home |
-| `longitude` | number  | See `latitude`                                                                                                                                                                                                            |                       |
-| `zoom`      | number  | See `latitude`. 0 is the whole world, 18 a street                                                                                                                                                                         | 9                     |
+| Name        | Type    | Description                                                                                                                                                                                                                               | Default               |
+| ----------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| `type`      | string  | `custom:map-feed-card`                                                                                                                                                                                                                    | required              |
+| `entities`  | list    | Map feed sensors, drawn on the same map, as entity ids or with their options below                                                                                                                                                        | required              |
+| `title`     | string  | Shown in the card's header. With neither a title nor an icon the card has no header                                                                                                                                                       |                       |
+| `icon`      | string  | An icon before the title, such as `mdi:train`                                                                                                                                                                                             |                       |
+| `map_style` | string  | Home Assistant's map style, `default`, `colorful`, `natural`, `muted`, `gray` or `toner`                                                                                                                                                  | `default`             |
+| `map_rows`  | number  | The map's height in rows of a sections view, from 3 to 12. The header takes one row more ([Sizes](#sizes))                                                                                                                                | `5`                   |
+| `legend`    | boolean | Show what the colours mean, over the map                                                                                                                                                                                                  | `true`                |
+| `toggles`   | boolean | Show a button for each feed over the map, which hides the feed from the map, the list and the legend with a tap, and shows it again. Only with more than one feed. A feed hidden with its button is shown again when the page is reloaded | `true`                |
+| `list`      | boolean | Show the items as a list beside or below the map, the selected one opened in place                                                                                                                                                        | `false`               |
+| `list_rows` | number  | The greatest height of a list below the map, in rows of a sections view, 1 or more, while the card's height follows its content. A longer list scrolls. Beside the map, the list is as tall as the map                                    | `7`                   |
+| `sort`      | string  | The order the list starts in, one of the orders the feeds offer. With more than one, it can be changed on the card                                                                                                                        |                       |
+| `latitude`  | number  | With `longitude` and `zoom`, the view the map opens in when no feed frames it. All three are needed. The editor's button fills them in from where its preview's map is                                                                    | Home Assistant's home |
+| `longitude` | number  | See `latitude`                                                                                                                                                                                                                            |                       |
+| `zoom`      | number  | See `latitude`. 0 is the whole world, 18 a street                                                                                                                                                                                         | 9                     |
 
 These are set in YAML only:
 
@@ -82,7 +82,7 @@ These are set in YAML only:
 | `map_height`     | number  | The map's height in pixels, 100 or more, for a dashboard fitted by the pixel. Used instead of `map_rows`                                                                           |         |
 | `rows`           | number  | Holds the card to this many rows of a sections view where there is no layout tab to do it, such as a masonry or panel view or a stack. Rows set in the layout tab are used instead |         |
 | `height`         | number  | Holds the card to this many pixels instead. `rows` is used instead when both are set                                                                                               |         |
-| `hide_scrollbar` | boolean | Hides the list's scrollbar. The list still fades at the edge where it runs on                                                                                                      | `false` |
+| `hide_scrollbar` | boolean | Hides the scrollbar of the list and the details. They still fade at the edge where they run on                                                                                     | `false` |
 
 Each feed in `entities` can have options of its own:
 
@@ -171,6 +171,13 @@ details always unfold in the list.
 **The legend** over the map explains the colours. It shows the delay classes with `color_by: delay`, the feed's own
 colours when it explains them, and otherwise the kinds on the map when there is more than one. With `color_by: delay`, only trains, public transport and anything the feed gives a delay or
 marks cancelled are coloured by their delay. Everything else, such as birds or road works, keeps its own colour.
+
+**A feed that can't be drawn**, such as one whose sensor is missing or unavailable, is told of over the map, or at the
+top of the list, with the sensor's entity ID behind an info button. When none of the card's feeds can be drawn, the
+card says only that.
+
+The map is loaded once the card is nearly in view, so a card further down the dashboard doesn't slow the page's
+opening.
 
 ## Sizes
 
@@ -292,7 +299,8 @@ card stays one file.
 | `src/list.ts`             | The list's rows and orders                             |
 | `src/details.ts`          | An item's details, in the sheet, the panel or the list |
 | `src/list-size.ts`        | The card's and its list's heights, and their options   |
-| `src/look.ts`             | The header, the pills and the scrollbar                |
+| `src/visibility.ts`       | Waiting until the card is nearly in view               |
+| `src/look.ts`             | The header, the pills, the scrollbar and the messages  |
 | `src/editor-parts.ts`     | The editor's list of feeds and its shared fields       |
 | `src/hass.ts`             | The parts of Home Assistant's objects the card uses    |
 | `src/style.ts`            | Colours and markers                                    |

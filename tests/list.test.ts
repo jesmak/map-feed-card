@@ -143,6 +143,13 @@ describe("sorting", () => {
         expect(sortRows(entries, "number", "fi").map((e) => e.item.sortValues.badge)).toEqual(["IC 8", "IC 10", "IC 111"]);
     });
 
+    it("follows a change of language", () => {
+        const entries = [entry("a", trains, { badge: "Z" }), entry("b", trains, { badge: "Ä" })];
+        const order = (language: string) => sortRows(entries, "number", language).map((e) => e.item.sortValues.badge);
+        expect(order("fi")).toEqual(["Z", "Ä"]);
+        expect(order("en")).toEqual(["Ä", "Z"]);
+    });
+
     it("offers every feed's keys once, and starts in the card's own key only when some feed has it", () => {
         expect(sortOptions([birds, trains, birds]).map((option) => option.key)).toEqual(["distance", "recent", "number"]);
         expect(startingSort("number", [birds, trains])).toBe("number");

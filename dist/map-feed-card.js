@@ -1535,10 +1535,10 @@ function linkedPicture(image, loading) {
 }
 
 // src/editor-parts.ts
-function helperOf(text2, name) {
+function helperOf(text2, name, title = "") {
   const key = `editor.${name}_helper`;
   const helper = text2(key);
-  return helper === key ? void 0 : helper;
+  return helper === key ? void 0 : helper.replace("{title}", () => title);
 }
 function dropdown(name, values, text2) {
   return {
@@ -1841,12 +1841,16 @@ var en_default = {
   common: {
     name: "Map feed",
     description: "Trains, ships, buses, road works, birds and anything else from a map feed, on Home Assistant's own map",
-    nothing_to_show: "Nothing to show right now.",
-    no_feeds: "No map feeds yet. Add one in the card's settings.",
-    no_entity: "Entity not found:",
-    not_a_feed: "is not a map feed",
-    unavailable: "is not available right now",
-    unsupported_version: "uses a newer version of the map feed format. Update the card.",
+    nothing_to_show: "Nothing to show right now",
+    no_feeds: "Add the map feeds in the card's settings",
+    missing_one: "Sensor not found",
+    missing_other: "{count} sensors not found",
+    not_a_feed_one: "The selected sensor is not a map feed",
+    not_a_feed_other: "{count} of the selected sensors are not map feeds",
+    unavailable_one: "The map feed is not available right now",
+    unavailable_other: "{count} map feeds are not available right now",
+    unsupported_version_one: "The map feed uses a newer version of the data format. Update the card.",
+    unsupported_version_other: "{count} map feeds use a newer version of the data format. Update the card.",
     invalid_entities: "Invalid configuration. entities must be a list of the map feed sensors to draw.",
     invalid_entity: `Invalid entity. "{value}" isn't an entity id such as sensor.ships_near_the_cabin.`,
     invalid_latitude: "Invalid latitude. latitude must be a number from -90 to 90.",
@@ -1920,14 +1924,14 @@ var en_default = {
     sort_helper: "One of the orders the feeds offer. It can also be changed on the card.",
     labels: "Show names beside the markers",
     glide: "Glide markers between updates",
-    glide_helper: "Markers move smoothly from their previous position to the new one.",
+    glide_helper: "Markers move smoothly from their previous position to the new one",
     frame: "Frame the map when the card opens",
     frame_helper: "To the feed's area, or to what's in the feed (its area while it's empty). Leave a feed out when it shouldn't frame the map's default view.",
     frame_area: "To the area",
     frame_items: "To the items",
     frame_off: "Leave this feed out",
     in_list: "Show this feed's items in the list",
-    in_list_helper: "When off, the items are shown only on the map, and tapping one shows its details over the map.",
+    in_list_helper: "When off, the items are shown only on the map, and tapping one shows its details over the map",
     latitude: "Latitude",
     longitude: "Longitude",
     zoom: "Zoom",
@@ -2012,7 +2016,7 @@ var en_default = {
     family_other: "Other"
   },
   map_error: {
-    webgl: "This browser can't draw the map, as it has no WebGL 2.",
+    webgl: "This browser can't draw the map, as it has no WebGL 2",
     tiles: "Home Assistant's map tiles aren't available. The card needs Home Assistant 2026.9 or newer.",
     style: "The map couldn't be loaded. Check the errors in the browser's console."
   },
@@ -2033,13 +2037,17 @@ var fi_default = {
   common: {
     name: "Karttasy\xF6te",
     description: "Junat, laivat, bussit, tiety\xF6t, linnut ja muut karttasy\xF6tteen kohteet Home Assistantin omalla kartalla",
-    nothing_to_show: "Ei n\xE4ytett\xE4v\xE4\xE4 juuri nyt.",
-    no_feeds: "Ei viel\xE4 karttasy\xF6tteit\xE4. Lis\xE4\xE4 sy\xF6te kortin asetuksista.",
-    no_entity: "Entiteetti\xE4 ei l\xF6ydy:",
-    not_a_feed: "ei ole karttasy\xF6te",
-    unavailable: "ei ole juuri nyt saatavilla",
-    unsupported_version: "k\xE4ytt\xE4\xE4 karttasy\xF6tteen uudempaa versiota. P\xE4ivit\xE4 kortti.",
-    invalid_entities: "Virheelliset asetukset. Kohdan entities on oltava lista piirrett\xE4vist\xE4 karttasy\xF6tteen sensoreista.",
+    nothing_to_show: "Ei n\xE4ytett\xE4v\xE4\xE4 juuri nyt",
+    no_feeds: "Lis\xE4\xE4 karttasy\xF6tteet kortin asetuksista",
+    missing_one: "Anturia ei l\xF6ydy",
+    missing_other: "{count} anturia ei l\xF6ydy",
+    not_a_feed_one: "Valittu anturi ei ole karttasy\xF6te",
+    not_a_feed_other: "{count} valituista antureista ei ole karttasy\xF6tteit\xE4",
+    unavailable_one: "Karttasy\xF6te ei ole juuri nyt saatavilla",
+    unavailable_other: "{count} karttasy\xF6tett\xE4 ei ole juuri nyt saatavilla",
+    unsupported_version_one: "Karttasy\xF6te k\xE4ytt\xE4\xE4 datamuodon uudempaa versiota. P\xE4ivit\xE4 kortti.",
+    unsupported_version_other: "{count} karttasy\xF6tett\xE4 k\xE4ytt\xE4\xE4 datamuodon uudempaa versiota. P\xE4ivit\xE4 kortti.",
+    invalid_entities: "Virheelliset asetukset. Kohdan entities on oltava lista piirrett\xE4vist\xE4 karttasy\xF6tteen antureista.",
     invalid_entity: 'Virheellinen entiteetti. "{value}" ei ole entiteetin tunnus, kuten sensor.ships_near_the_cabin.',
     invalid_latitude: "Virheellinen leveysaste. Leveysasteen (latitude) on oltava luku, v\xE4hint\xE4\xE4n -90 ja enint\xE4\xE4n 90.",
     invalid_longitude: "Virheellinen pituusaste. Pituusasteen (longitude) on oltava luku, v\xE4hint\xE4\xE4n -180 ja enint\xE4\xE4n 180.",
@@ -2087,8 +2095,8 @@ var fi_default = {
   editor: {
     title: "Otsikko",
     entities: "Karttasy\xF6tteet",
-    entities_helper: "Karttasy\xF6temuotoa kirjoittavat sensorit, piirret\xE4\xE4n samalle kartalle",
-    entity: "Karttasy\xF6tteen sensori",
+    entities_helper: "Karttasy\xF6temuotoa kirjoittavat anturit, piirret\xE4\xE4n samalle kartalle",
+    entity: "Karttasy\xF6tteen anturi",
     color_by: "V\xE4ri",
     color_by_kind: "Tyypin mukaan",
     color_by_delay: "My\xF6h\xE4stymisen mukaan",
@@ -2105,21 +2113,21 @@ var fi_default = {
     map_style_gray: "Harmaa",
     map_style_toner: "Suuri kontrasti",
     name: "Nimi sy\xF6tteen valitsimessa",
-    name_helper: "Lyhyt nimi sensorin nimen tilalle",
+    name_helper: "Lyhyt nimi anturin nimen tilalle",
     hidden: "Piilossa kortin avautuessa",
     hidden_helper: "Sy\xF6tteen saa n\xE4kyviin sen valitsimesta. Kun sivu ladataan uudelleen, se on taas piilossa.",
     sort: "Listan aloitusj\xE4rjestys",
     sort_helper: "Jokin sy\xF6tteiden tarjoamista j\xE4rjestyksist\xE4. J\xE4rjestyst\xE4 voi vaihtaa my\xF6s kortilla.",
     labels: "N\xE4yt\xE4 nimet merkkien vieress\xE4",
     glide: "Liu'uta merkkej\xE4 p\xE4ivitysten v\xE4lill\xE4",
-    glide_helper: "Merkki liikkuu tasaisesti edellisest\xE4 sijainnista uuteen.",
+    glide_helper: "Merkki liikkuu tasaisesti edellisest\xE4 sijainnista uuteen",
     frame: "Kartan rajaus kortin avautuessa",
     frame_helper: "Sy\xF6tteen alueeseen tai sen kohteisiin (tyhj\xE4ll\xE4 sy\xF6tteell\xE4 alueeseen). J\xE4t\xE4 sy\xF6te pois, jos sit\xE4 ei tule k\xE4ytt\xE4\xE4 kartan oletusn\xE4kym\xE4n rajaamiseen.",
     frame_area: "Alueeseen",
     frame_items: "Kohteisiin",
     frame_off: "J\xE4t\xE4 t\xE4m\xE4 sy\xF6te pois",
     in_list: "N\xE4yt\xE4 sy\xF6tteen kohteet listassa",
-    in_list_helper: "Pois kytkettyn\xE4 kohteet n\xE4ytet\xE4\xE4n vain kartalla, ja kohteen napauttaminen n\xE4ytt\xE4\xE4 sen tiedot kartan p\xE4\xE4ll\xE4.",
+    in_list_helper: "Pois kytkettyn\xE4 kohteet n\xE4ytet\xE4\xE4n vain kartalla, ja kohteen napauttaminen n\xE4ytt\xE4\xE4 sen tiedot kartan p\xE4\xE4ll\xE4",
     latitude: "Leveysaste",
     longitude: "Pituusaste",
     zoom: "Zoomaus",
@@ -2204,7 +2212,7 @@ var fi_default = {
     family_other: "Muu"
   },
   map_error: {
-    webgl: "T\xE4m\xE4 selain ei pysty piirt\xE4m\xE4\xE4n karttaa, koska siin\xE4 ei ole WebGL 2:ta.",
+    webgl: "T\xE4m\xE4 selain ei pysty piirt\xE4m\xE4\xE4n karttaa, koska siin\xE4 ei ole WebGL 2:ta",
     tiles: "Home Assistantin karttatiilet eiv\xE4t ole saatavilla. Kortti tarvitsee Home Assistantin version 2026.9 tai uudemman.",
     style: "Karttaa ei saatu ladattua. Tarkista virheet selaimen konsolista."
   },
@@ -2284,9 +2292,13 @@ function startingSort(sort, lists) {
   if (sort && lists.some((list) => list.sort.some((key) => key.key === sort))) return sort;
   return lists.find((list) => list.defaultKey)?.defaultKey ?? null;
 }
+var collator;
 function sortRows(entries, key, language) {
   if (!key) return entries;
-  const collator = new Intl.Collator(language, { numeric: true, sensitivity: "base" });
+  if (collator?.language !== language) {
+    collator = { language, of: new Intl.Collator(language, { numeric: true, sensitivity: "base" }) };
+  }
+  const { of: of2 } = collator;
   const valued = [];
   const rest = [];
   for (const entry of entries) {
@@ -2296,16 +2308,16 @@ function sortRows(entries, key, language) {
     else rest.push(entry);
   }
   valued.sort((a4, b4) => {
-    const order = compare(a4.value, b4.value, collator);
+    const order = compare(a4.value, b4.value, of2);
     return a4.descending ? -order : order;
   });
   return [...valued.map(({ entry }) => entry), ...rest];
 }
-function compare(a4, b4, collator) {
+function compare(a4, b4, collator2) {
   if (typeof a4 === "number" && typeof b4 === "number") return a4 - b4;
   if (typeof a4 === "number") return -1;
   if (typeof b4 === "number") return 1;
-  return collator.compare(a4, b4);
+  return collator2.compare(a4, b4);
 }
 function countText(n6, lists, text2) {
   const words = new Set(lists.map((list2) => `${list2.count}|${list2.countOne}`));
@@ -2778,7 +2790,7 @@ var lookScroll = /* @__PURE__ */ (() => i`
         overflow-y: auto;
         scrollbar-gutter: stable;
         scrollbar-color: auto;
-        --look-before-bar: max(6px, (var(--look-pad, 16px) - var(--look-bar, 0px)) / 2);
+        --look-before-bar: max(4px, (var(--look-pad, 16px) - var(--look-bar, 0px)) / 2);
         margin-inline-end: calc(-1 * (var(--look-before-bar) + var(--look-bar, 0px)));
         padding-inline-end: var(--look-before-bar);
     }
@@ -2848,6 +2860,208 @@ var lookPills = /* @__PURE__ */ (() => i`
         }
     }
 `)();
+var PROBLEM_ICONS = {
+  /** Nothing has been chosen in the card's settings yet. */
+  setup: "mdi:cog-outline",
+  /** What is chosen doesn't exist, or the card can't draw it. */
+  missing: "mdi:help-circle-outline",
+  /** It exists, but has no data right now. */
+  unavailable: "mdi:cloud-off-outline"
+};
+var IDS_GAP_PX = 6;
+var IDS_EDGE_PX = 8;
+var lookMessage = /* @__PURE__ */ (() => i`
+    .look-message {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        font-size: 13px;
+        line-height: 18px;
+        color: var(--secondary-text-color);
+        --mdc-icon-size: 20px;
+    }
+
+    .look-message > ha-icon {
+        flex: none;
+        display: flex;
+    }
+
+    .look-message-text {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .look-header + .look-message:not(.look-middle) {
+        margin-top: 8px;
+    }
+
+    .look-message.look-middle {
+        flex: 1 1 auto;
+        box-sizing: border-box;
+        justify-content: center;
+        text-align: center;
+    }
+
+    .look-message.look-middle:not(.look-beside) {
+        flex-direction: column;
+        gap: 6px;
+        --mdc-icon-size: 24px;
+    }
+
+    .look-plot > .look-message.look-middle {
+        position: absolute;
+        inset: 0;
+        padding: 0 12px;
+    }
+
+    /* Beside its icon the text has one line, and the button after it stays whole. */
+    .look-message.look-beside .look-message-text {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+    }
+
+    .look-message.look-beside .look-message-words {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* A 24 px target that leaves the line 18 px high. */
+    .look-ids-button {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        width: 24px;
+        height: 24px;
+        margin: -3px 0;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        vertical-align: middle;
+        line-height: 0;
+        background: none;
+        color: inherit;
+        cursor: pointer;
+        --mdc-icon-size: 16px;
+    }
+
+    .look-ids-button ha-icon {
+        display: flex;
+    }
+
+    .look-ids-button.look-pinned {
+        background: color-mix(in srgb, var(--secondary-text-color) 16%, transparent);
+    }
+
+    .look-ids-button:focus-visible {
+        outline: 2px solid var(--primary-color);
+    }
+
+    @media (hover: hover) {
+        .look-ids-button:hover {
+            background: color-mix(in srgb, var(--secondary-text-color) 16%, transparent);
+        }
+    }
+
+    /* The tooltip's box, in the top layer, where no card clips it. */
+    .look-ids {
+        position: fixed;
+        inset: auto;
+        margin: 0;
+        box-sizing: border-box;
+        max-width: calc(100vw - 16px);
+        padding: 6px 8px;
+        border-radius: 8px;
+        border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
+        background: var(--card-background-color, #fff);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+        color: var(--primary-text-color);
+        font-size: 11px;
+        line-height: 15px;
+        text-align: start;
+        overflow-wrap: anywhere;
+        user-select: text;
+    }
+`)();
+var shownIds;
+function hideIds() {
+  shownIds?.togglePopover(false);
+}
+function showIds(button) {
+  const popup = button.nextElementSibling;
+  popup.togglePopover(true);
+  const at3 = button.getBoundingClientRect();
+  const { offsetWidth: width, offsetHeight: height } = popup;
+  const left = Math.min(at3.left + at3.width / 2 - width / 2, window.innerWidth - width - IDS_EDGE_PX);
+  const above = at3.top - IDS_GAP_PX - height;
+  popup.style.left = `${Math.max(left, IDS_EDGE_PX)}px`;
+  popup.style.top = `${above >= IDS_EDGE_PX ? above : at3.bottom + IDS_GAP_PX}px`;
+  shownIds = popup;
+  window.addEventListener("scroll", hideIds, true);
+}
+function enterIds(event) {
+  const button = event.currentTarget;
+  button.popoverTargetElement = button.nextElementSibling;
+  if (event.pointerType === "mouse" && !button.classList.contains("look-pinned")) showIds(button);
+}
+function leaveIds(event) {
+  const button = event.currentTarget;
+  if (event.pointerType === "mouse" && !button.classList.contains("look-pinned")) {
+    button.nextElementSibling.togglePopover(false);
+  }
+}
+function pinIds(event) {
+  event.preventDefault();
+  event.stopPropagation();
+  const button = event.currentTarget;
+  if (button.classList.toggle("look-pinned")) showIds(button);
+  else button.nextElementSibling.togglePopover(false);
+}
+function closingIds(event) {
+  if (event.newState !== "closed") return;
+  const popup = event.currentTarget;
+  popup.previousElementSibling?.classList.remove("look-pinned");
+  if (shownIds === popup) {
+    shownIds = void 0;
+    window.removeEventListener("scroll", hideIds, true);
+  }
+}
+function idsInfo(ids) {
+  return b2`<button
+            class="look-ids-button"
+            type="button"
+            aria-label=${ids.join(", ")}
+            @pointerenter=${enterIds}
+            @pointerleave=${leaveIds}
+            @click=${pinIds}
+        >
+            <ha-icon icon="mdi:information-outline"></ha-icon>
+        </button>
+        <div class="look-ids" popover="auto" @beforetoggle=${closingIds} @click=${(event) => event.stopPropagation()}>
+            ${ids.map((id2) => b2`<div>${id2}</div>`)}
+        </div>`;
+}
+function message(classes, icon, text2, ids) {
+  return b2`<div class="look-message ${classes}">
+        <ha-icon icon=${icon}></ha-icon>
+        <div class="look-message-text">
+            <span class="look-message-words" title=${classes.includes("look-beside") ? text2 : A}>${text2}</span>
+            ${ids.length ? idsInfo(ids) : A}
+        </div>
+    </div>`;
+}
+function problem(kind, text2, { ids = [], beside = false } = {}) {
+  return message(beside ? "look-middle look-beside" : "look-middle", PROBLEM_ICONS[kind], text2, ids);
+}
+function nothingToShow(icon, text2, { middle = false, beside = false } = {}) {
+  return message(`${middle ? "look-middle" : ""} ${middle && beside ? "look-beside" : ""}`.trim(), icon, text2, []);
+}
 
 // src/fade.ts
 var fadeStyles = i`
@@ -2915,10 +3129,10 @@ function markFade(part) {
 }
 var onScroll = (event) => markFade(event.currentTarget);
 var ScrollFade = class {
-  constructor(host, parts, indicator) {
+  constructor(host, parts, hidesBar = () => false) {
     this.host = host;
     this.parts = parts;
-    this.indicator = indicator;
+    this.hidesBar = hidesBar;
     /** Each followed part with the children whose size it watches. */
     this.followed = /* @__PURE__ */ new Map();
     this.resized = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver((entries) => {
@@ -2947,8 +3161,8 @@ var ScrollFade = class {
     }
   }
   follow() {
-    const indicator = this.indicator();
-    const now = new Set(indicator === "scrollbar" ? [] : this.parts());
+    const hidesBar = this.hidesBar();
+    const now = new Set(this.parts());
     for (const part of [...this.followed.keys()]) {
       if (!now.has(part)) {
         this.forget(part);
@@ -2960,7 +3174,7 @@ var ScrollFade = class {
         this.resized?.observe(part);
       }
       part.classList.add("fades");
-      part.classList.toggle("scroll-hidden", indicator === "fade");
+      part.classList.toggle("scroll-hidden", hidesBar);
       const before = this.followed.get(part) ?? [];
       const children = [...part.children];
       before.filter((child) => !children.includes(child)).forEach((child) => this.resized?.unobserve(child));
@@ -34865,8 +35079,8 @@ var TOKEN_HEADER = "X-Map-Tiles-Token";
 var REFRESH_MS = 20 * 60 * 1e3;
 var RETRY_DELAYS_MS = [0, 500, 1500, 4e3];
 var MapError = class extends Error {
-  constructor(reason, message) {
-    super(message);
+  constructor(reason, message2) {
+    super(message2);
     this.reason = reason;
   }
 };
@@ -35552,6 +35766,29 @@ function emptyCollection() {
   return { type: "FeatureCollection", features: [] };
 }
 
+// src/visibility.ts
+var NEAR_VIEW = "200px";
+var SETTLE_MS = 200;
+function whenNearView(element, onNear) {
+  let settling;
+  const observer = new IntersectionObserver(
+    (entries) => {
+      clearTimeout(settling);
+      if (!entries[entries.length - 1].isIntersecting) return;
+      settling = setTimeout(() => {
+        observer.disconnect();
+        onNear();
+      }, SETTLE_MS);
+    },
+    { rootMargin: NEAR_VIEW }
+  );
+  observer.observe(element);
+  return () => {
+    clearTimeout(settling);
+    observer.disconnect();
+  };
+}
+
 // src/map-feed-card.ts
 var TICK_MS = 3e4;
 var UNFOLD_MS = 250;
@@ -35592,6 +35829,12 @@ registry.customCards.push({
   documentationURL: "https://github.com/jesmak/map-feed-card",
   preview: true
 });
+var FAULT_ICONS = {
+  missing: "mdi:help-circle-outline",
+  not_a_feed: "mdi:help-circle-outline",
+  unsupported_version: "mdi:help-circle-outline",
+  unavailable: "mdi:cloud-off-outline"
+};
 var HOME_ZOOM = 9;
 function hasHeader(options) {
   return options.title !== "" || options.icon !== "";
@@ -35635,6 +35878,8 @@ var MapFeedCard = class extends i4 {
     /** When the selection changed, so content that grows soon after is fitted, but not once the list has been scrolled away. */
     this.selectedAt = 0;
     this.mapStarting = false;
+    /** The card has been nearly in view since it came to the page, so its map may start. */
+    this.seen = false;
     this.fitted = false;
     /** The configuration's start view has changed, and the map, when nothing frames it, is to go there. */
     this.startChanged = false;
@@ -35659,7 +35904,7 @@ var MapFeedCard = class extends i4 {
     new ScrollFade(
       this,
       () => this.renderRoot.querySelectorAll(".look-scroll"),
-      () => "both"
+      () => this.config.hide_scrollbar === true
     );
   }
   /** Where the card's map is now, for the editor's button that saves its preview's view. */
@@ -35735,6 +35980,10 @@ var MapFeedCard = class extends i4 {
       this.fillRowsSoon();
     });
     this.resizer.observe(this);
+    this.stopWaiting = whenNearView(this, () => {
+      this.seen = true;
+      this.requestUpdate();
+    });
     this.mapError = "";
     this.requestUpdate();
   }
@@ -35750,6 +35999,8 @@ var MapFeedCard = class extends i4 {
     this.closing = /* @__PURE__ */ new Set();
     this.waited = true;
     this.resizer?.disconnect();
+    this.stopWaiting?.();
+    this.seen = false;
     this.sheetResizer?.disconnect();
     this.sheetElement = void 0;
     this.map?.destroy();
@@ -35793,7 +36044,8 @@ var MapFeedCard = class extends i4 {
     if (!this.options || !this.hass) return A;
     const view = this.view;
     const selected = this.selected ? view?.items.get(this.selected) : void 0;
-    const { list } = this.options;
+    const blocked = view?.blocked === true;
+    const list = this.options.list && !blocked;
     const header = hasHeader(this.options);
     const unfolds = list && !this.compact && selected?.feed.inList;
     const over = selected && !unfolds ? selected : void 0;
@@ -35805,8 +36057,7 @@ var MapFeedCard = class extends i4 {
       "with-list": list,
       dark: this.dark(),
       held: !!this.heightStyle(),
-      "look-sliding": this.sliding,
-      "no-bar": this.config.hide_scrollbar === true
+      "look-sliding": this.sliding
     })}
                 style="--map-height:${mapHeight(this.options)}px;--sheet-clear:${(header ? HEADER_PX : 0) + SHEET_CLEAR_PX}px;${this.heightStyle()}"
                 @keydown=${(event) => over && event.key === "Escape" && this.select(null)}
@@ -35814,10 +36065,10 @@ var MapFeedCard = class extends i4 {
                 ${header ? this.header(view) : A}
                 <div class="body">
                     <div class="map-wrap">
-                        <div class="map"></div>
-                        ${this.map || this.mapError ? A : b2`<div class="map-text">${this.text("common.map_loading")}</div>`}
-                        ${this.mapTop()} ${this.controls(view, header)} ${this.mapBottom(view)}
-                        ${this.mapError ? b2`<div class="map-text">${this.mapError}</div>` : A}
+                        <div class="map" ?inert=${blocked}></div>
+                        ${blocked ? b2`<div class="map-text blocked">${this.blockedMessage(view)}</div>` : b2`${this.map || this.mapError ? A : b2`<div class="map-text">${this.text("common.map_loading")}</div>`}
+                                  ${this.mapTop()} ${this.controls(view, header)} ${this.mapBottom(view)}
+                                  ${this.mapError ? b2`<div class="map-text">${this.mapProblem(this.mapError)}</div>` : A}`}
                         ${over && this.wide ? this.sheet(over, "side") : A}
                     </div>
                     ${list ? this.renderList(view) : A}
@@ -35832,7 +36083,8 @@ var MapFeedCard = class extends i4 {
     return b2`<div class="look-header header">
             ${icon ? b2`<span class="look-disc"><ha-icon .icon=${icon}></ha-icon></span>` : A}
             <span class="look-title" title=${title}>${title}</span>
-            ${this.crowded ? A : b2`<span class="count">${this.countText(view)}</span>`} ${list ? this.order(view) : A}
+            ${this.crowded || view?.blocked ? A : b2`<span class="count">${this.countText(view)}</span>`}
+            ${list && !view?.blocked ? this.order(view) : A}
         </div>`;
   }
   /** How many items there are, with a list those of the feeds in it. */
@@ -35878,22 +36130,45 @@ var MapFeedCard = class extends i4 {
     const chosen = this.sortKey !== void 0 && options.some((option) => option.key === this.sortKey);
     return { options, key: chosen ? this.sortKey : startingSort(this.options.sort, lists) };
   }
-  nothingText() {
-    if (this.allHidden()) return this.text("toggles.all_hidden");
-    return this.text(this.options?.feeds.length ? "common.nothing_to_show" : "common.no_feeds");
+  /** That the feeds have nothing in them now, or that every one is hidden. */
+  emptyMessage() {
+    return this.allHidden() ? nothingToShow("mdi:eye-off-outline", this.text("toggles.all_hidden")) : nothingToShow("mdi:map-marker-off-outline", this.text("common.nothing_to_show"));
+  }
+  faultText(fault, count) {
+    return this.text(`common.${fault}_${count === 1 ? "one" : "other"}`, { count });
+  }
+  /** What keeps the card from drawing any of its feeds. With several things wrong, the one most of them have. */
+  blockedMessage(view) {
+    const [worst] = [...view.faults].sort(([, a4], [, b4]) => b4.length - a4.length);
+    if (!worst) return problem("setup", this.text("common.no_feeds"));
+    const [fault, ids] = worst;
+    return problem(fault === "unavailable" ? "unavailable" : "missing", this.faultText(fault, ids.length), { ids });
+  }
+  /** The map can't be drawn, while the list still works. */
+  mapProblem(reason) {
+    return problem(reason === "webgl" ? "missing" : "unavailable", this.text(`map_error.${reason}`));
+  }
+  /** The feeds that can't be drawn, a line for each thing wrong, with their IDs behind its button. */
+  faults(view) {
+    return [...view?.faults ?? []].map(
+      ([fault, ids]) => b2`<div class="look-message fault">
+                    <ha-icon icon=${FAULT_ICONS[fault]}></ha-icon>
+                    <div class="look-message-text">${this.faultText(fault, ids.length)} ${idsInfo(ids)}</div>
+                </div>`
+    );
   }
   allHidden() {
     return !!this.options?.toggles && this.options.feeds.every((feed) => this.hiddenFeeds.has(feed.entity));
   }
   /** What is wrong with a feed, or that there is nothing to show, and under it the legend, over the map's bottom left corner. */
   mapBottom(view) {
-    const problems = this.options.list ? [] : view?.problems ?? [];
-    const empty = !this.options.list && !view?.items.size && !view?.problems.length;
+    const faults = this.options.list ? [] : this.faults(view);
+    const empty = !this.options.list && !view?.items.size && !view?.faults.size;
     const legend = this.options.legend && view?.legend.length;
-    if (!problems.length && !empty && !legend) return A;
+    if (!faults.length && !empty && !legend) return A;
     return b2`<div class="map-bottom">
-            ${problems.map((problem) => b2`<div class="note problem">${problem}</div>`)}
-            ${empty ? b2`<div class="note hint">${this.nothingText()}</div>` : A} ${legend ? this.legend(view.legend) : A}
+            ${faults.map((fault) => b2`<div class="note">${fault}</div>`)}
+            ${empty ? b2`<div class="note">${this.emptyMessage()}</div>` : A} ${legend ? this.legend(view.legend) : A}
         </div>`;
   }
   /** The selected item's details from the card's bottom, over the list too, or in a panel over the side of a wide map. */
@@ -35957,8 +36232,7 @@ var MapFeedCard = class extends i4 {
             @touchmove=${{ handleEvent: this.letGo, passive: true }}
         >
             <div class="rows">
-                ${view?.problems.map((problem) => b2`<div class="problem">${problem}</div>`)}
-                ${entries.length || view?.problems.length ? A : b2`<div class="hint">${this.nothingText()}</div>`}
+                ${this.faults(view)} ${entries.length || view?.faults.size ? A : this.emptyMessage()}
                 ${entries.map((entry) => this.listItem(entry))}
             </div>
         </div>`;
@@ -36026,7 +36300,9 @@ var MapFeedCard = class extends i4 {
       this.followSelected = false;
       this.followRow();
     }
-    if (!this.map && !this.mapStarting && !this.mapError && this.mapElement && this.hass && this.options) void this.startMap();
+    if (this.seen && !this.map && !this.mapStarting && !this.mapError && this.mapElement && this.view && !this.view.blocked) {
+      void this.startMap();
+    }
     this.followSheet();
     if (!this.map || !this.view) return;
     void this.map.setStyle(this.options.mapStyle, this.dark(), this.themeColors());
@@ -36181,7 +36457,7 @@ var MapFeedCard = class extends i4 {
       this.requestUpdate();
     } catch (error) {
       map.destroy();
-      this.mapError = this.text(`map_error.${error instanceof MapError ? error.reason : "style"}`);
+      this.mapError = error instanceof MapError ? error.reason : "style";
       console.error("map-feed-card:", error);
     } finally {
       this.mapStarting = false;
@@ -36252,7 +36528,8 @@ var MapFeedCard = class extends i4 {
       items: /* @__PURE__ */ new Map(),
       lists: [],
       legend: [],
-      problems: [],
+      faults: /* @__PURE__ */ new Map(),
+      blocked: false,
       extent: [],
       framedByItems: false
     };
@@ -36263,11 +36540,16 @@ var MapFeedCard = class extends i4 {
       const label = this.kindName(item.kind);
       kinds.set(`${color3}|${label}`, { color: color3, label });
     };
-    for (const feed of this.options?.feeds ?? []) {
-      if (this.options?.toggles && this.hiddenFeeds.has(feed.entity)) continue;
+    const feeds = this.options?.feeds ?? [];
+    const hidden = [];
+    for (const feed of feeds) {
+      if (this.options?.toggles && this.hiddenFeeds.has(feed.entity)) {
+        hidden.push(feed.entity);
+        continue;
+      }
       const result = readFeed(this.hass?.states[feed.entity]);
       if (result.status !== "ok") {
-        view.problems.push(this.problem(feed.entity, result.status));
+        view.faults.set(result.status, [...view.faults.get(result.status) ?? [], feed.entity]);
         continue;
       }
       const { points, shapes, area, attribution, attributionUrl, list } = result.feed;
@@ -36341,6 +36623,8 @@ var MapFeedCard = class extends i4 {
         }
       }
     }
+    const broken = [...view.faults.values()].flat().length;
+    view.blocked = broken + hidden.length === feeds.length && (broken > 0 || !feeds.length) && hidden.every((entity) => readFeed(this.hass?.states[entity]).status !== "ok");
     if (kinds.size > 1) view.legend.push(...kinds.values());
     view.content.attributions = [...new Set(view.content.attributions)];
     return view;
@@ -36414,10 +36698,6 @@ ${this.text(shown ? "toggles.hide" : "toggles.show")}`}
     const widest = Math.max(...[...lines.values()].map((line2) => line2.right - line2.left));
     legend.style.width = `${Math.ceil(widest) + 2 * LEGEND_PADDING_PX}px`;
   }
-  problem(entity, status) {
-    if (status === "missing") return `${this.text("common.no_entity")} ${entity}`;
-    return `${entity} ${this.text(`common.${status}`)}`;
-  }
   /** Read inside the card's shadow root: a probe in the card's own light DOM isn't rendered, so the browser computes nothing for it. */
   themeColors() {
     const theme = `${this.hass?.themes?.theme}|${this.hass?.selectedTheme?.theme}|${this.dark()}`;
@@ -36449,6 +36729,7 @@ MapFeedCard.styles = [
   lookScroll,
   fadeStyles,
   lookPills,
+  lookMessage,
   i`
             /* As tall as a sections view's grid rows make its cell, which a card held by them fills. */
             :host {
@@ -36574,14 +36855,6 @@ MapFeedCard.styles = [
                 flex: 0 1 auto;
                 min-height: 0;
             }
-            .no-bar .list::-webkit-scrollbar-thumb {
-                background: transparent;
-            }
-            @supports not selector(::-webkit-scrollbar) {
-                .no-bar .list {
-                    scrollbar-color: transparent transparent;
-                }
-            }
 
             /* over the map */
             .map {
@@ -36598,6 +36871,10 @@ MapFeedCard.styles = [
                 font-size: 13px;
                 color: var(--secondary-text-color);
                 background: var(--card-background-color);
+            }
+            /* Over a map drawn before its feeds were gone, MapLibre's own controls included. */
+            .map-text.blocked {
+                z-index: 3;
             }
             .map-top,
             .map-bottom {
@@ -36667,7 +36944,7 @@ MapFeedCard.styles = [
             }
             .note {
                 padding: 4px 8px;
-                font-size: 13px;
+                pointer-events: auto;
             }
             .controls {
                 position: absolute;
@@ -36808,6 +37085,14 @@ MapFeedCard.styles = [
                 border-radius: 4px;
                 clip-path: inset(0 -6px);
             }
+            /* The scrollbar is closer to the rows there. */
+            .narrow .row::after {
+                inset-inline: -2px;
+            }
+            .narrow .row:focus-visible {
+                outline-offset: 2px;
+                clip-path: inset(0 -4px);
+            }
             .row .chip {
                 flex: none;
                 min-width: 34px;
@@ -36897,16 +37182,17 @@ MapFeedCard.styles = [
             .unfold-body > :first-child {
                 margin-top: 0;
             }
-            .hint,
-            .problem,
             .loading {
                 font-size: 13px;
                 color: var(--secondary-text-color);
             }
-            .problem {
-                color: var(--warning-color, #ffa600);
+            /* The button stays beside a text that takes two lines. */
+            .fault .look-message-text {
+                display: flex;
+                align-items: center;
+                gap: 4px;
             }
-            .rows > :is(.hint, .problem) {
+            .rows > .look-message {
                 padding-block: 8px;
             }
 

@@ -41,13 +41,14 @@ import {
     type SizeConfig,
 } from "./list-size";
 import { browserLanguage, translate } from "./localize/localize";
-import { lookHeader, lookPills, lookScroll, markBar } from "./look";
+import { idsInfo, lookHeader, lookMessage, lookPills, lookScroll, markBar, nothingToShow, problem } from "./look";
 import { ScrollFade, fadeStyles } from "./fade";
 import { FeedMap, type Covered, type DrawnArea, type DrawnPoint, type DrawnShape, type MapContent } from "./map";
 import { ensureToken, MapError } from "./map-tiles";
 import { readThemeColors } from "./map-theme";
 import { DEFAULT_MAP_LIST_ROWS, invalid, parseOptions, type CardOptions, type FeedOptions, type MapView } from "./options";
 import { areaColor, canBeLate, DELAY_COLORS, delayClass, escapeHtml, pointColor, shapeColor, textOn } from "./style";
+import { whenNearView } from "./visibility";
 
 /** Replaced at build time with the version in package.json. */
 declare const __CARD_VERSION__: string;
@@ -124,6 +125,17 @@ registry.customCards.push({
     preview: true,
 });
 
+/** Why a feed can't be drawn. */
+type FeedFault = Exclude<ReturnType<typeof readFeed>["status"], "ok">;
+
+/** Each fault's icon in a message about some of the feeds, the same as in one that takes the whole card. */
+const FAULT_ICONS: Record<FeedFault, string> = {
+    missing: "mdi:help-circle-outline",
+    not_a_feed: "mdi:help-circle-outline",
+    unsupported_version: "mdi:help-circle-outline",
+    unavailable: "mdi:cloud-off-outline",
+};
+
 interface ViewItem {
     item: FeedItem;
     point: FeedPoint | null;
@@ -140,7 +152,10 @@ interface View {
     /** Each feed's list settings, in the card's feed order. */
     lists: FeedList[];
     legend: LegendEntry[];
-    problems: string[];
+    /** The feeds shown that can't be drawn, by what is wrong with them. */
+    faults: Map<FeedFault, string[]>;
+    /** None of the card's feeds can be drawn, or it has none, so it says only that. */
+    blocked: boolean;
     /** What the map shows when it first opens. */
     extent: LngLat[];
     /** A feed's items are in the extent by `frame: items`, which zooms in less far. */
@@ -196,7 +211,7 @@ export class MapFeedCard extends LitElement {
     /** The selected row has waited long enough for its details. */
     private waited = false;
     @state() private featured: FeedImage | null = null;
-    @state() private mapError = "";
+    @state() private mapError: MapError["reason"] | "" = "";
     @state() private wide = false;
     private frame?: number;
     /**
@@ -225,6 +240,9 @@ export class MapFeedCard extends LitElement {
 
     private map?: FeedMap;
     private mapStarting = false;
+    /** The card has been nearly in view since it came to the page, so its map may start. */
+    private seen = false;
+    private stopWaiting?: () => void;
     private fitted = false;
     /** The configuration's start view has changed, and the map, when nothing frames it, is to go there. */
     private startChanged = false;
@@ -313,12 +331,11 @@ export class MapFeedCard extends LitElement {
 
     constructor() {
         super();
-        // Fades the edges of what scrolls, the list and the details over the map. hide_scrollbar hides the bar with a style
-        // of its own, which keeps the bar's room.
+        // Fades the edges of what scrolls, the list and the details over the map.
         new ScrollFade(
             this,
             () => this.renderRoot.querySelectorAll<HTMLElement>(".look-scroll"),
-            () => "both",
+            () => this.config.hide_scrollbar === true,
         );
     }
 
@@ -344,6 +361,10 @@ export class MapFeedCard extends LitElement {
             this.fillRowsSoon();
         });
         this.resizer.observe(this);
+        this.stopWaiting = whenNearView(this, () => {
+            this.seen = true;
+            this.requestUpdate();
+        });
         // A card moved on the page, as the dashboard's edit mode does, lost its map; shouldUpdate would wait for a feed to change.
         this.mapError = "";
         this.requestUpdate();
@@ -362,6 +383,8 @@ export class MapFeedCard extends LitElement {
         this.closing = new Set();
         this.waited = true;
         this.resizer?.disconnect();
+        this.stopWaiting?.();
+        this.seen = false;
         this.sheetResizer?.disconnect();
         this.sheetElement = undefined;
         this.map?.destroy();
@@ -418,7 +441,8 @@ export class MapFeedCard extends LitElement {
         if (!this.options || !this.hass) return nothing;
         const view = this.view;
         const selected = this.selected ? view?.items.get(this.selected) : undefined;
-        const { list } = this.options;
+        const blocked = view?.blocked === true;
+        const list = this.options.list && !blocked;
         const header = hasHeader(this.options);
         // A selected item's details are unfolded in a list with room for them. Otherwise they are over the card, or over
         // the side of a wide map.
@@ -433,7 +457,6 @@ export class MapFeedCard extends LitElement {
                     dark: this.dark(),
                     held: !!this.heightStyle(),
                     "look-sliding": this.sliding,
-                    "no-bar": this.config.hide_scrollbar === true,
                 })}
                 style="--map-height:${mapHeight(this.options)}px;--sheet-clear:${(header ? HEADER_PX : 0) + SHEET_CLEAR_PX}px;${this.heightStyle()}"
                 @keydown=${(event: KeyboardEvent) => over && event.key === "Escape" && this.select(null)}
@@ -441,10 +464,14 @@ export class MapFeedCard extends LitElement {
                 ${header ? this.header(view) : nothing}
                 <div class="body">
                     <div class="map-wrap">
-                        <div class="map"></div>
-                        ${this.map || this.mapError ? nothing : html`<div class="map-text">${this.text("common.map_loading")}</div>`}
-                        ${this.mapTop()} ${this.controls(view, header)} ${this.mapBottom(view)}
-                        ${this.mapError ? html`<div class="map-text">${this.mapError}</div>` : nothing}
+                        <div class="map" ?inert=${blocked}></div>
+                        ${
+                            blocked
+                                ? html`<div class="map-text blocked">${this.blockedMessage(view)}</div>`
+                                : html`${this.map || this.mapError ? nothing : html`<div class="map-text">${this.text("common.map_loading")}</div>`}
+                                  ${this.mapTop()} ${this.controls(view, header)} ${this.mapBottom(view)}
+                                  ${this.mapError ? html`<div class="map-text">${this.mapProblem(this.mapError)}</div>` : nothing}`
+                        }
                         ${over && this.wide ? this.sheet(over, "side") : nothing}
                     </div>
                     ${list ? this.renderList(view) : nothing}
@@ -460,7 +487,8 @@ export class MapFeedCard extends LitElement {
         return html`<div class="look-header header">
             ${icon ? html`<span class="look-disc"><ha-icon .icon=${icon}></ha-icon></span>` : nothing}
             <span class="look-title" title=${title}>${title}</span>
-            ${this.crowded ? nothing : html`<span class="count">${this.countText(view)}</span>`} ${list ? this.order(view) : nothing}
+            ${this.crowded || view?.blocked ? nothing : html`<span class="count">${this.countText(view)}</span>`}
+            ${list && !view?.blocked ? this.order(view) : nothing}
         </div>`;
     }
 
@@ -513,9 +541,39 @@ export class MapFeedCard extends LitElement {
         return { options, key: chosen ? this.sortKey! : startingSort(this.options!.sort, lists) };
     }
 
-    private nothingText(): string {
-        if (this.allHidden()) return this.text("toggles.all_hidden");
-        return this.text(this.options?.feeds.length ? "common.nothing_to_show" : "common.no_feeds");
+    /** That the feeds have nothing in them now, or that every one is hidden. */
+    private emptyMessage(): TemplateResult {
+        return this.allHidden()
+            ? nothingToShow("mdi:eye-off-outline", this.text("toggles.all_hidden"))
+            : nothingToShow("mdi:map-marker-off-outline", this.text("common.nothing_to_show"));
+    }
+
+    private faultText(fault: FeedFault, count: number): string {
+        return this.text(`common.${fault}_${count === 1 ? "one" : "other"}`, { count });
+    }
+
+    /** What keeps the card from drawing any of its feeds. With several things wrong, the one most of them have. */
+    private blockedMessage(view: View): TemplateResult {
+        const [worst] = [...view.faults].sort(([, a], [, b]) => b.length - a.length);
+        if (!worst) return problem("setup", this.text("common.no_feeds"));
+        const [fault, ids] = worst;
+        return problem(fault === "unavailable" ? "unavailable" : "missing", this.faultText(fault, ids.length), { ids });
+    }
+
+    /** The map can't be drawn, while the list still works. */
+    private mapProblem(reason: MapError["reason"]): TemplateResult {
+        return problem(reason === "webgl" ? "missing" : "unavailable", this.text(`map_error.${reason}`));
+    }
+
+    /** The feeds that can't be drawn, a line for each thing wrong, with their IDs behind its button. */
+    private faults(view: View | undefined): TemplateResult[] {
+        return [...(view?.faults ?? [])].map(
+            ([fault, ids]) =>
+                html`<div class="look-message fault">
+                    <ha-icon icon=${FAULT_ICONS[fault]}></ha-icon>
+                    <div class="look-message-text">${this.faultText(fault, ids.length)} ${idsInfo(ids)}</div>
+                </div>`,
+        );
     }
 
     private allHidden(): boolean {
@@ -525,13 +583,13 @@ export class MapFeedCard extends LitElement {
     /** What is wrong with a feed, or that there is nothing to show, and under it the legend, over the map's bottom left corner. */
     private mapBottom(view: View | undefined): TemplateResult | typeof nothing {
         // With the list, it says what is wrong.
-        const problems = this.options!.list ? [] : (view?.problems ?? []);
-        const empty = !this.options!.list && !view?.items.size && !view?.problems.length;
+        const faults = this.options!.list ? [] : this.faults(view);
+        const empty = !this.options!.list && !view?.items.size && !view?.faults.size;
         const legend = this.options!.legend && view?.legend.length;
-        if (!problems.length && !empty && !legend) return nothing;
+        if (!faults.length && !empty && !legend) return nothing;
         return html`<div class="map-bottom">
-            ${problems.map((problem) => html`<div class="note problem">${problem}</div>`)}
-            ${empty ? html`<div class="note hint">${this.nothingText()}</div>` : nothing} ${legend ? this.legend(view.legend) : nothing}
+            ${faults.map((fault) => html`<div class="note">${fault}</div>`)}
+            ${empty ? html`<div class="note">${this.emptyMessage()}</div>` : nothing} ${legend ? this.legend(view.legend) : nothing}
         </div>`;
     }
 
@@ -606,8 +664,7 @@ export class MapFeedCard extends LitElement {
             @touchmove=${{ handleEvent: this.letGo, passive: true }}
         >
             <div class="rows">
-                ${view?.problems.map((problem) => html`<div class="problem">${problem}</div>`)}
-                ${entries.length || view?.problems.length ? nothing : html`<div class="hint">${this.nothingText()}</div>`}
+                ${this.faults(view)} ${entries.length || view?.faults.size ? nothing : this.emptyMessage()}
                 ${entries.map((entry) => this.listItem(entry))}
             </div>
         </div>`;
@@ -696,7 +753,9 @@ export class MapFeedCard extends LitElement {
             this.followRow();
         }
         // A map that failed isn't tried again on every update of a feed, only when the card is connected again.
-        if (!this.map && !this.mapStarting && !this.mapError && this.mapElement && this.hass && this.options) void this.startMap();
+        if (this.seen && !this.map && !this.mapStarting && !this.mapError && this.mapElement && this.view && !this.view.blocked) {
+            void this.startMap();
+        }
         this.followSheet();
         if (!this.map || !this.view) return;
         void this.map.setStyle(this.options!.mapStyle, this.dark(), this.themeColors());
@@ -867,7 +926,7 @@ export class MapFeedCard extends LitElement {
             this.requestUpdate();
         } catch (error) {
             map.destroy();
-            this.mapError = this.text(`map_error.${error instanceof MapError ? error.reason : "style"}`);
+            this.mapError = error instanceof MapError ? error.reason : "style";
             console.error("map-feed-card:", error);
         } finally {
             this.mapStarting = false;
@@ -951,7 +1010,8 @@ export class MapFeedCard extends LitElement {
             items: new Map(),
             lists: [],
             legend: [],
-            problems: [],
+            faults: new Map(),
+            blocked: false,
             extent: [],
             framedByItems: false,
         };
@@ -963,13 +1023,18 @@ export class MapFeedCard extends LitElement {
             const label = this.kindName(item.kind);
             kinds.set(`${color}|${label}`, { color, label });
         };
-        for (const feed of this.options?.feeds ?? []) {
+        const feeds = this.options?.feeds ?? [];
+        const hidden: string[] = [];
+        for (const feed of feeds) {
             // A hidden feed leaves nothing behind, not even its problems. It is out of the framing too: one that starts
             // hidden doesn't frame the map, and one hidden later doesn't move it, as the map is framed only once.
-            if (this.options?.toggles && this.hiddenFeeds.has(feed.entity)) continue;
+            if (this.options?.toggles && this.hiddenFeeds.has(feed.entity)) {
+                hidden.push(feed.entity);
+                continue;
+            }
             const result = readFeed(this.hass?.states[feed.entity]);
             if (result.status !== "ok") {
-                view.problems.push(this.problem(feed.entity, result.status));
+                view.faults.set(result.status, [...(view.faults.get(result.status) ?? []), feed.entity]);
                 continue;
             }
             const { points, shapes, area, attribution, attributionUrl, list } = result.feed;
@@ -1056,6 +1121,12 @@ export class MapFeedCard extends LitElement {
                 }
             }
         }
+        // A hidden feed that could be shown keeps the card, and its toggles, in use.
+        const broken = [...view.faults.values()].flat().length;
+        view.blocked =
+            broken + hidden.length === feeds.length &&
+            (broken > 0 || !feeds.length) &&
+            hidden.every((entity) => readFeed(this.hass?.states[entity]).status !== "ok");
         // One kind needs no explaining; the card's title or the feed's name already says what it is.
         if (kinds.size > 1) view.legend.push(...kinds.values());
         view.content.attributions = [...new Set(view.content.attributions)];
@@ -1140,11 +1211,6 @@ export class MapFeedCard extends LitElement {
         legend.style.width = `${Math.ceil(widest) + 2 * LEGEND_PADDING_PX}px`;
     }
 
-    private problem(entity: string, status: "missing" | "unavailable" | "not_a_feed" | "unsupported_version"): string {
-        if (status === "missing") return `${this.text("common.no_entity")} ${entity}`;
-        return `${entity} ${this.text(`common.${status}`)}`;
-    }
-
     /** Read inside the card's shadow root: a probe in the card's own light DOM isn't rendered, so the browser computes nothing for it. */
     private themeColors(): Record<string, string> | null {
         // Read again only when the theme changes: reading takes a probe in the page per colour.
@@ -1181,6 +1247,7 @@ export class MapFeedCard extends LitElement {
         lookScroll,
         fadeStyles,
         lookPills,
+        lookMessage,
         css`
             /* As tall as a sections view's grid rows make its cell, which a card held by them fills. */
             :host {
@@ -1306,14 +1373,6 @@ export class MapFeedCard extends LitElement {
                 flex: 0 1 auto;
                 min-height: 0;
             }
-            .no-bar .list::-webkit-scrollbar-thumb {
-                background: transparent;
-            }
-            @supports not selector(::-webkit-scrollbar) {
-                .no-bar .list {
-                    scrollbar-color: transparent transparent;
-                }
-            }
 
             /* over the map */
             .map {
@@ -1330,6 +1389,10 @@ export class MapFeedCard extends LitElement {
                 font-size: 13px;
                 color: var(--secondary-text-color);
                 background: var(--card-background-color);
+            }
+            /* Over a map drawn before its feeds were gone, MapLibre's own controls included. */
+            .map-text.blocked {
+                z-index: 3;
             }
             .map-top,
             .map-bottom {
@@ -1399,7 +1462,7 @@ export class MapFeedCard extends LitElement {
             }
             .note {
                 padding: 4px 8px;
-                font-size: 13px;
+                pointer-events: auto;
             }
             .controls {
                 position: absolute;
@@ -1540,6 +1603,14 @@ export class MapFeedCard extends LitElement {
                 border-radius: 4px;
                 clip-path: inset(0 -6px);
             }
+            /* The scrollbar is closer to the rows there. */
+            .narrow .row::after {
+                inset-inline: -2px;
+            }
+            .narrow .row:focus-visible {
+                outline-offset: 2px;
+                clip-path: inset(0 -4px);
+            }
             .row .chip {
                 flex: none;
                 min-width: 34px;
@@ -1629,16 +1700,17 @@ export class MapFeedCard extends LitElement {
             .unfold-body > :first-child {
                 margin-top: 0;
             }
-            .hint,
-            .problem,
             .loading {
                 font-size: 13px;
                 color: var(--secondary-text-color);
             }
-            .problem {
-                color: var(--warning-color, #ffa600);
+            /* The button stays beside a text that takes two lines. */
+            .fault .look-message-text {
+                display: flex;
+                align-items: center;
+                gap: 4px;
             }
-            .rows > :is(.hint, .problem) {
+            .rows > .look-message {
                 padding-block: 8px;
             }
 

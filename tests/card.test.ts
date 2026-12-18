@@ -48,6 +48,15 @@ vi.mock("../src/map", () => ({
     },
 }));
 vi.mock("../src/map-tiles", () => ({ ensureToken: async () => {} }));
+// In view at once, unless a test keeps the card waiting.
+const near = vi.hoisted(() => ({ waiting: false, show: () => {} }));
+vi.mock("../src/visibility", () => ({
+    whenNearView: (_: Element, onNear: () => void) => {
+        near.show = onNear;
+        if (!near.waiting) onNear();
+        return () => {};
+    },
+}));
 
 const { MapFeedCard } = await import("../src/map-feed-card");
 
@@ -98,24 +107,77 @@ describe("map-feed-card", () => {
         expect(MapFeedCard.getStubConfig(hass(states))).toEqual({ entities: ["sensor.trains"] });
     });
 
-    it("shows its picker stub with no map feed as a hint", async () => {
+    /** What the card says in place of everything else, and the IDs behind its button. */
+    const blocked = (card: HTMLElement) => {
+        const message = card.shadowRoot!.querySelector(".blocked .look-message");
+        return (
+            message && {
+                icon: message.querySelector("ha-icon")!.getAttribute("icon"),
+                text: message.querySelector(".look-message-words")!.textContent,
+                ids: [...message.querySelectorAll(".look-ids div")].map((id) => id.textContent),
+            }
+        );
+    };
+
+    it("asks for feeds when it has none, as its picker stub without a map feed, and starts no map", async () => {
         const stub = MapFeedCard.getStubConfig(hass({}));
         expect(stub).toEqual({ entities: [] });
-        const card = await mount(stub, {});
-        expect(card.shadowRoot!.querySelector(".map-bottom .hint")?.textContent?.trim()).toBe(
-            "No map feeds yet. Add one in the card's settings.",
-        );
+        const card = await mount({ ...stub, title: "Ships", list: true }, {});
+        expect(blocked(card)).toEqual({ icon: "mdi:cog-outline", text: "Add the map feeds in the card's settings", ids: [] });
+        expect(card.shadowRoot!.querySelector(".look-title")!.textContent).toBe("Ships");
+        for (const part of [".count", ".controls", ".list", ".map-top", ".map-bottom"])
+            expect(card.shadowRoot!.querySelector(part), part).toBeNull();
+        expect(drawn.updates).toHaveLength(0);
     });
 
-    it.each<[string, Record<string, unknown>, boolean, string]>([
-        ["wide without the list", {}, true, ".map-bottom .hint"],
-        ["narrow with the list", { list: true }, false, ".list .hint"],
-        ["wide with the list", { list: true }, true, ".list .hint"],
-    ])("shows the hint with no map feed %s too", async (_name, extra, wide, selector) => {
-        const card = await mount({ entities: [], ...extra }, {});
-        card["wide"] = wide;
+    it("says only what is wrong when none of its feeds can be drawn, and comes back with one that can", async () => {
+        const trains = feedState("sensor.trains", [trainFeature()]);
+        const plain = { entity_id: "sensor.plain", state: "3", attributes: {} };
+        const card = await mount({ entities: ["sensor.gone", "sensor.plain", "sensor.trains"] }, { "sensor.plain": plain });
+        expect(blocked(card)).toEqual({
+            icon: "mdi:help-circle-outline",
+            text: "2 sensors not found",
+            ids: ["sensor.gone", "sensor.trains"],
+        });
+        // The covered map's controls take no keyboard focus.
+        const map = card.shadowRoot!.querySelector(".map")!;
+        expect(map.hasAttribute("inert")).toBe(true);
+        card.hass = hass({ "sensor.trains": trains });
         await card.updateComplete;
-        expect(card.shadowRoot!.querySelector(selector)?.textContent?.trim()).toBe("No map feeds yet. Add one in the card's settings.");
+        expect(blocked(card)).toBeNull();
+        expect(map.hasAttribute("inert")).toBe(false);
+        card.setConfig({ type: "custom:map-feed-card", entities: ["sensor.trains"] });
+        card.hass = hass({ "sensor.trains": { ...trains, state: "unavailable" } });
+        await card.updateComplete;
+        expect(blocked(card)).toEqual({
+            icon: "mdi:cloud-off-outline",
+            text: "The map feed is not available right now",
+            ids: ["sensor.trains"],
+        });
+    });
+
+    it("keeps its toggles while a hidden feed could be shown", async () => {
+        const states = { "sensor.trains": feedState("sensor.trains", [trainFeature()]) };
+        const card = await mount({ entities: ["sensor.gone", { entity: "sensor.trains", hidden: true }] }, states);
+        expect(blocked(card)).toBeNull();
+        expect(card.shadowRoot!.querySelectorAll(".toggle")).toHaveLength(2);
+        const neither = await mount({ entities: ["sensor.gone", { entity: "sensor.away", hidden: true }] }, states);
+        expect(blocked(neither)?.text).toBe("Sensor not found");
+    });
+
+    it("starts its map only once it is nearly in view", async () => {
+        near.waiting = true;
+        try {
+            const card = await mount({ entities: ["sensor.trains"] }, { "sensor.trains": feedState("sensor.trains", [trainFeature()]) });
+            expect(drawn.updates).toHaveLength(0);
+            near.show();
+            await card.updateComplete;
+            await new Promise((resolve) => setTimeout(resolve));
+            await card.updateComplete;
+            expect(drawn.updates.length).toBeGreaterThan(0);
+        } finally {
+            near.waiting = false;
+        }
     });
 
     it("draws the feed's points, fits the map to them once, and explains its colours", async () => {
@@ -412,8 +474,8 @@ describe("map-feed-card", () => {
         const sheet = card.shadowRoot!.querySelector(".sheet")!;
         expect(sheet.textContent).toContain("SFC – 1900 ft");
         // The list shows the problem, and the sheet doesn't repeat it.
-        expect(card.shadowRoot!.querySelector(".rows .problem")).not.toBeNull();
-        expect(sheet.querySelector(".problem")).toBeNull();
+        expect(card.shadowRoot!.querySelector(".rows .fault")).not.toBeNull();
+        expect(sheet.querySelector(".fault")).toBeNull();
         (card as unknown as { select(key: string): void }).select("sensor.notams|area:EFR1");
         await card.updateComplete;
         expect(card.shadowRoot!.querySelector(".sheet")).toBeNull();
@@ -427,16 +489,6 @@ describe("map-feed-card", () => {
         const labels = [...card.shadowRoot!.querySelectorAll(".legend span")].map((entry) => entry.textContent!.trim());
         expect(labels).toContain("cancelled");
         expect(labels).not.toContain("no delay information");
-    });
-
-    it("says which feeds it can't draw", async () => {
-        const card = await mount(
-            { entities: ["sensor.gone", "sensor.plain"] },
-            { "sensor.plain": { entity_id: "sensor.plain", state: "3", attributes: {} } },
-        );
-        const text = shadowText(card);
-        expect(text).toContain("Entity not found: sensor.gone");
-        expect(text).toContain("sensor.plain is not a map feed");
     });
 
     describe("the feeds' toggles", () => {
@@ -502,7 +554,7 @@ describe("map-feed-card", () => {
             const card = await mount({ list: true, entities: ["sensor.trains", "sensor.ships"] }, states());
             await tap(card, 0);
             await tap(card, 1);
-            expect(card.shadowRoot!.querySelector(".list .hint")!.textContent!.trim()).toBe("Every feed is hidden");
+            expect(card.shadowRoot!.querySelector(".list .look-message-words")!.textContent).toBe("Every feed is hidden");
         });
 
         it("start with a feed hidden as configured, and start over when the configuration changes it", async () => {
@@ -910,9 +962,8 @@ describe("the details", () => {
     // Over the map, what is wrong with a feed it can't draw, and that there is nothing to show when there is neither.
     it.each<[string, string[], Record<string, ReturnType<typeof feedState>>, string[]]>([
         ["items to tap", ["sensor.trains"], trains, []],
-        ["no items", ["sensor.trains"], { "sensor.trains": feedState("sensor.trains", []) }, ["Nothing to show right now."]],
-        ["a feed it can't draw", ["sensor.missing"], {}, ["Entity not found: sensor.missing"]],
-        ["a feed it can't draw beside items", ["sensor.trains", "sensor.missing"], trains, ["Entity not found: sensor.missing"]],
+        ["no items", ["sensor.trains"], { "sensor.trains": feedState("sensor.trains", []) }, ["Nothing to show right now"]],
+        ["a feed it can't draw beside items", ["sensor.trains", "sensor.missing"], trains, ["Sensor not found sensor.missing"]],
     ])("says on the map what there is with %s", async (_name, entities, states, texts) => {
         const card = await mount({ entities }, states);
         const notes = card.shadowRoot!.querySelectorAll(".map-bottom .note");
