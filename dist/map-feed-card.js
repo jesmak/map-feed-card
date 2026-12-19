@@ -36756,6 +36756,10 @@ MapFeedCard.styles = [
             ha-card.narrow {
                 --look-pad: 12px;
             }
+            /* The scrollbar is 1 px out of the padding's middle, so it stays off a row's lit area. */
+            .narrow .list {
+                --look-before-bar: 5px;
+            }
             ha-card.look-sliding {
                 transition: min-height var(--ha-animation-duration-normal, 250ms) ease;
             }
@@ -37086,13 +37090,10 @@ MapFeedCard.styles = [
                 border-radius: 4px;
                 clip-path: inset(0 -6px);
             }
-            /* The scrollbar is closer to the rows there. */
-            .narrow .row::after {
-                inset-inline: -2px;
-            }
+            /* The scrollbar is closer to the rows there, and the focus ring ends before it. */
             .narrow .row:focus-visible {
-                outline-offset: 2px;
-                clip-path: inset(0 -4px);
+                outline-offset: 3px;
+                clip-path: inset(0 -5px);
             }
             .row .chip {
                 flex: none;
