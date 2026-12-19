@@ -36821,9 +36821,10 @@ MapFeedCard.styles = [
             .wide .list {
                 flex: 2 1 0;
                 min-height: 0;
-            }
-            .wide .body:first-child > .list {
                 margin-top: ${LIST_END_PX}px;
+            }
+            .wide .look-header ~ .body > .list {
+                margin-top: 0;
             }
             .wide .rows {
                 padding-top: 0;
