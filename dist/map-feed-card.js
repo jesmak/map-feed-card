@@ -35211,6 +35211,7 @@ function fitPadding({ top, bottom }) {
   return { top: clear(top), bottom: clear(bottom), left: FIT_PADDING_PX, right: clear(BUTTONS_PX) };
 }
 var TRAIL_STEP_PX = 1;
+var TRAIL_FRAME_MS = 200;
 var RECOVERY_THROTTLE_MS = 3e4;
 var SHAPES = "feed-shapes";
 var AREAS = "feed-areas";
@@ -35230,6 +35231,8 @@ var FeedMap = class {
     this.start = start;
     this.markers = /* @__PURE__ */ new Map();
     this.content = { points: [], shapes: [], areas: [], attributions: [], selected: null };
+    /** The content last drawn on this map, or null before any. */
+    this.drawn = null;
     /** Counts the style requests, so only the newest one is drawn. */
     this.styleRequest = 0;
     /** Set when the newest style couldn't be loaded, so the same one is asked for again. */
@@ -35246,6 +35249,9 @@ var FeedMap = class {
     this.movedByHand = false;
     /** The points with a line that ends or begins at their gliding marker, by key. */
     this.trailOwners = /* @__PURE__ */ new Set();
+    /** When the lines were last drawn, and whether a gliding marker has moved past its trail's end since. */
+    this.linesDrawnMs = 0;
+    this.trailsDue = false;
     this.style = style;
     this.dark = dark;
     this.theme = theme;
@@ -35338,13 +35344,21 @@ var FeedMap = class {
     this.map.setStyle(loaded, { diff: false });
   }
   update(content) {
+    const before = this.drawn;
     this.content = content;
     if (!this.map) return;
-    this.trailOwners = new Set(
-      content.shapes.filter(({ shape, selects }) => shape.geometry.type === "line" && (!shape.selectedOnly || selects === content.selected)).map(({ selects }) => selects)
-    );
-    this.updateMarkers();
-    this.updateLayers();
+    this.drawn = content;
+    const changed = (part) => before?.[part] !== content[part];
+    const points = changed("points") || changed("selected");
+    const lines = points || changed("shapes");
+    if (lines) {
+      this.trailOwners = new Set(
+        content.shapes.filter(({ shape, selects }) => shape.geometry.type === "line" && (!shape.selectedOnly || selects === content.selected)).map(({ selects }) => selects)
+      );
+    }
+    if (points) this.updateMarkers();
+    if (lines) this.updateLines();
+    if (changed("areas")) this.updateAreas();
     this.updateAttribution();
   }
   /** Where the map is now, rounded to what a configuration needs: about ten metres, and a tenth of a zoom level. */
@@ -35502,14 +35516,13 @@ var FeedMap = class {
     const map = this.map;
     if (!map) return;
     const now = Date.now();
-    let trails = false;
     let gliding = false;
     for (const [key, entry] of this.markers) {
       if (!entry.glide) continue;
       if (this.advance(entry, now)) gliding = true;
-      if (this.trailOwners.has(key) && (!entry.glide || this.movedOnScreen(entry))) trails = true;
+      if (this.trailOwners.has(key) && (!entry.glide || this.movedOnScreen(entry))) this.trailsDue = true;
     }
-    if (trails) this.updateLayers();
+    if (this.trailsDue && (!gliding || now - this.linesDrawnMs >= TRAIL_FRAME_MS)) this.updateLines();
     if (gliding) this.frame = requestAnimationFrame(() => this.step());
   }
   /** Moves a gliding marker to where its glide is at `now`, ending the glide at its end. False once it has ended. */
@@ -35646,11 +35659,16 @@ var FeedMap = class {
     this.updateLayers();
   }
   updateLayers() {
-    const map = this.map;
-    const shapes = map?.getSource(SHAPES);
-    const areas = map?.getSource(AREAS);
-    const ahead = map?.getSource(AHEAD);
-    if (!shapes || !areas || !ahead) return;
+    this.updateLines();
+    this.updateAreas();
+  }
+  /** The lines and shapes, and the selected point's way ahead, which follow the gliding markers. */
+  updateLines() {
+    const shapes = this.map?.getSource(SHAPES);
+    const ahead = this.map?.getSource(AHEAD);
+    if (!shapes || !ahead) return;
+    this.linesDrawnMs = Date.now();
+    this.trailsDue = false;
     const selected = this.content.selected;
     shapes.setData({
       type: "FeatureCollection",
@@ -35701,6 +35719,10 @@ var FeedMap = class {
       type: "FeatureCollection",
       features: this.content.shapes.flatMap((drawn) => drawn.shape.ahead && drawn.selects === selected ? this.wayAhead(drawn) : [])
     });
+  }
+  updateAreas() {
+    const areas = this.map?.getSource(AREAS);
+    if (!areas) return;
     areas.setData({
       type: "FeatureCollection",
       features: this.content.areas.map(({ area, color: color3 }) => ({

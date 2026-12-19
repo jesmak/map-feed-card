@@ -482,6 +482,40 @@ describe("gliding markers", () => {
         expect(sources["feed-shapes"].data).toBe(before);
     });
 
+    it("draws a gliding trail at most five times a second, and whole at the glide's end", async () => {
+        const map = await feedMap();
+        map.update(content(A, 0, true, trailTo(A)));
+        now = 15_000;
+        map.update(content(B, 15_000, true, trailTo(A, B)));
+        let drawings = 0;
+        const setData = sources["feed-shapes"].setData;
+        sources["feed-shapes"].setData = function (data: unknown) {
+            drawings += 1;
+            setData.call(this, data);
+        };
+        for (let ms = 15_016; ms < 16_000; ms += 16) frameAt(ms);
+        expect(drawings).toBe(4);
+        frameAt(29_990);
+        frameAt(30_000);
+        expect(drawings).toBe(6);
+        expect(trailDrawn()).toEqual([[[24.9, 60.0], A, B]]);
+    });
+
+    it("draws nothing again when the card hands it the same content, and only the areas when they change", async () => {
+        const map = await feedMap();
+        const area: MapContent["areas"][number] = { area: { type: "circle", lon: A[0], lat: A[1], radiusKm: 5 }, color: "#1565c0" };
+        const first = { ...content(A, 0, true, trailTo(A)), areas: [area] };
+        map.update(first);
+        const shapes = sources["feed-shapes"].data;
+        const areas = sources["feed-areas"].data;
+        map.update({ ...first });
+        expect(sources["feed-shapes"].data).toBe(shapes);
+        expect(sources["feed-areas"].data).toBe(areas);
+        map.update({ ...first, areas: [area] });
+        expect(sources["feed-shapes"].data).toBe(shapes);
+        expect(sources["feed-areas"].data).not.toBe(areas);
+    });
+
     it("stops its frames when it is destroyed mid-glide", async () => {
         const map = await feedMap();
         map.update(content(A, 0));

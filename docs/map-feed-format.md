@@ -34,7 +34,7 @@ sensor.ships_near_the_cabin
    ├─ map_feed_version    1
    ├─ attribution         "Fintraffic / digitraffic.fi, CC BY 4.0"
    ├─ area                {center, radius_km} | {bbox}
-   ├─ updated             ISO 8601, last successful fetch
+   ├─ updated             ISO 8601, when the items last changed
    ├─ legend              what the feed's own colours mean
    ├─ list                how the card's list can be sorted
    └─ geojson             GeoJSON FeatureCollection
@@ -61,7 +61,7 @@ anything that changes on its own, such as "2 min ago".
 | `attribution`      | string   | SHOULD   | Data credit, added to the map's attribution line. Required when the data licence asks for credit.                                      |
 | `attribution_url`  | string   | MAY      | An `https` URL the attribution links to, when the data licence asks for a link. Any other URL is left out.                             |
 | `area`             | object   | MAY      | `{"center": [lat, lon], "radius_km": 15}` or `{"bbox": [south, west, north, east]}`. Drawn by the card when `show_area` is on.         |
-| `updated`          | ISO 8601 | SHOULD   | When the source last fetched successfully.                                                                                             |
+| `updated`          | ISO 8601 | MAY      | When the feed's items last changed. A time that changes at every fetch makes Home Assistant write the sensor's state each time.        |
 | `legend`           | object[] | MAY      | What the feed's own colours mean, in its own language. See [legend](#legend).                                                          |
 | `list`             | object   | MAY      | How the card's list of items can be sorted, and what an item is called. See [list](#list).                                             |
 

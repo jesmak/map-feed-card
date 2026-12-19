@@ -95,6 +95,8 @@ export function fitPadding({ top, bottom }: Covered): { top: number; bottom: num
 
 /** A gliding marker's trail is drawn again once its end has moved this far, not on every frame. */
 const TRAIL_STEP_PX = 1;
+/** And at most this often while it glides, as each drawing hands MapLibre every line again, five times a second. */
+const TRAIL_FRAME_MS = 200;
 
 /** After a refused tile, how long before another refusal may ask for a new token again. */
 const RECOVERY_THROTTLE_MS = 30_000;
@@ -117,6 +119,8 @@ export class FeedMap {
     private map?: MapLibreMap;
     private readonly markers = new Map<string, MarkerEntry>();
     private content: MapContent = { points: [], shapes: [], areas: [], attributions: [], selected: null };
+    /** The content last drawn on this map, or null before any. */
+    private drawn: MapContent | null = null;
     private attribution?: AttributionControl;
     /**
      * Undefined until the control is first added, so a map whose feeds give no credits still gets the base map's, which
@@ -146,6 +150,9 @@ export class FeedMap {
     private resizer?: ResizeObserver;
     /** The points with a line that ends or begins at their gliding marker, by key. */
     private trailOwners = new Set<string>();
+    /** When the lines were last drawn, and whether a gliding marker has moved past its trail's end since. */
+    private linesDrawnMs = 0;
+    private trailsDue = false;
 
     constructor(
         private readonly container: HTMLElement,
@@ -267,15 +274,24 @@ export class FeedMap {
     }
 
     update(content: MapContent): void {
+        const before = this.drawn;
         this.content = content;
         if (!this.map) return;
-        this.trailOwners = new Set(
-            content.shapes
-                .filter(({ shape, selects }) => shape.geometry.type === "line" && (!shape.selectedOnly || selects === content.selected))
-                .map(({ selects }) => selects),
-        );
-        this.updateMarkers();
-        this.updateLayers();
+        this.drawn = content;
+        // The card hands the map its content on every update of its own; what it holds is new only when a feed changed.
+        const changed = (part: keyof MapContent) => before?.[part] !== content[part];
+        const points = changed("points") || changed("selected");
+        const lines = points || changed("shapes");
+        if (lines) {
+            this.trailOwners = new Set(
+                content.shapes
+                    .filter(({ shape, selects }) => shape.geometry.type === "line" && (!shape.selectedOnly || selects === content.selected))
+                    .map(({ selects }) => selects),
+            );
+        }
+        if (points) this.updateMarkers();
+        if (lines) this.updateLines();
+        if (changed("areas")) this.updateAreas();
         this.updateAttribution();
     }
 
@@ -454,14 +470,14 @@ export class FeedMap {
         const map = this.map;
         if (!map) return;
         const now = Date.now();
-        let trails = false;
         let gliding = false;
         for (const [key, entry] of this.markers) {
             if (!entry.glide) continue;
             if (this.advance(entry, now)) gliding = true;
-            if (this.trailOwners.has(key) && (!entry.glide || this.movedOnScreen(entry))) trails = true;
+            if (this.trailOwners.has(key) && (!entry.glide || this.movedOnScreen(entry))) this.trailsDue = true;
         }
-        if (trails) this.updateLayers();
+        // The last frame draws the trails whole, however soon after the one before.
+        if (this.trailsDue && (!gliding || now - this.linesDrawnMs >= TRAIL_FRAME_MS)) this.updateLines();
         if (gliding) this.frame = requestAnimationFrame(() => this.step());
     }
 
@@ -609,11 +625,17 @@ export class FeedMap {
     }
 
     private updateLayers(): void {
-        const map = this.map;
-        const shapes = map?.getSource<GeoJSONSource>(SHAPES);
-        const areas = map?.getSource<GeoJSONSource>(AREAS);
-        const ahead = map?.getSource<GeoJSONSource>(AHEAD);
-        if (!shapes || !areas || !ahead) return;
+        this.updateLines();
+        this.updateAreas();
+    }
+
+    /** The lines and shapes, and the selected point's way ahead, which follow the gliding markers. */
+    private updateLines(): void {
+        const shapes = this.map?.getSource<GeoJSONSource>(SHAPES);
+        const ahead = this.map?.getSource<GeoJSONSource>(AHEAD);
+        if (!shapes || !ahead) return;
+        this.linesDrawnMs = Date.now();
+        this.trailsDue = false;
         const selected = this.content.selected;
         shapes.setData({
             type: "FeatureCollection",
@@ -666,6 +688,11 @@ export class FeedMap {
             type: "FeatureCollection",
             features: this.content.shapes.flatMap((drawn) => (drawn.shape.ahead && drawn.selects === selected ? this.wayAhead(drawn) : [])),
         });
+    }
+
+    private updateAreas(): void {
+        const areas = this.map?.getSource<GeoJSONSource>(AREAS);
+        if (!areas) return;
         areas.setData({
             type: "FeatureCollection",
             features: this.content.areas.map(({ area, color }) => ({
