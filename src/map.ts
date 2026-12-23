@@ -98,8 +98,8 @@ const TRAIL_STEP_PX = 1;
 /** And at most this often while it glides, as each drawing hands MapLibre every line again, five times a second. */
 const TRAIL_FRAME_MS = 200;
 
-/** After a refused tile, how long before another refusal may ask for a new token again. */
-const RECOVERY_THROTTLE_MS = 30_000;
+/** How long after a refused tile a new token may be asked for again, and after a style that couldn't be loaded the style. */
+const RETRY_MS = 30_000;
 
 const SHAPES = "feed-shapes";
 const AREAS = "feed-areas";
@@ -133,8 +133,8 @@ export class FeedMap {
     private theme: Record<string, string> | null;
     /** Counts the style requests, so only the newest one is drawn. */
     private styleRequest = 0;
-    /** Set when the newest style couldn't be loaded, so the same one is asked for again. */
-    private styleFailed = false;
+    /** When the newest style couldn't be loaded, or 0 when it could. The same one is asked for again after a while. */
+    private styleFailedAt = 0;
     private refused = false;
     private lastRecovery = 0;
     private unsubscribe?: () => void;
@@ -206,8 +206,11 @@ export class FeedMap {
         // token, 404 a proxy not registered yet after a restart, and no status a network error.
         map.on("error", (event) => {
             const status = (event.error as { status?: number } | undefined)?.status;
-            if (status !== undefined && status !== 403 && status !== 404) return;
-            if (Date.now() - this.lastRecovery < RECOVERY_THROTTLE_MS) return;
+            const recovers = status === undefined || status === 403 || status === 404;
+            if (recovers && Date.now() - this.lastRecovery < RETRY_MS) return;
+            // MapLibre logs its errors itself only while nothing listens for them.
+            console.warn("map-feed-card: the map reported an error", event.error);
+            if (!recovers) return;
             this.lastRecovery = Date.now();
             this.refused = true;
             void refreshToken();
@@ -245,23 +248,23 @@ export class FeedMap {
     }
 
     async setStyle(style: MapStyle, dark: boolean, theme: Record<string, string> | null, force = false): Promise<void> {
-        const same =
-            !this.styleFailed && style === this.style && dark === this.dark && JSON.stringify(theme) === JSON.stringify(this.theme);
-        if (!this.map || (!force && same)) return;
+        const same = style === this.style && dark === this.dark && JSON.stringify(theme) === JSON.stringify(this.theme);
+        const retry = this.styleFailedAt > 0 && Date.now() - this.styleFailedAt >= RETRY_MS;
+        if (!this.map || (same && !force && !retry)) return;
         delete this.container.dataset.mapReady;
         this.style = style;
         this.dark = dark;
         this.theme = theme;
         const request = ++this.styleRequest;
         // A request on its way counts as the style asked for, so updates while it loads don't start more.
-        this.styleFailed = false;
+        this.styleFailedAt = 0;
         let loaded: StyleSpecification;
         try {
             loaded = await loadStyle(style, dark, theme);
         } catch (error) {
-            // The map keeps the style it has, and the next update asks for this one again.
+            // The map keeps the style it has, and an update after a while asks for this one again.
             if (request === this.styleRequest) {
-                this.styleFailed = true;
+                this.styleFailedAt = Date.now();
                 this.container.dataset.mapReady = "";
             }
             console.warn(`map-feed-card: the ${style} map style couldn't be loaded`, error);
@@ -269,7 +272,6 @@ export class FeedMap {
         }
         // Only the newest request is drawn, when several were made while styles were loading.
         if (this.destroyed || request !== this.styleRequest) return;
-        this.styleFailed = false;
         this.map.setStyle(loaded, { diff: false });
     }
 

@@ -301,7 +301,7 @@ export class MapFeedCard extends LitElement {
         if (!previous || startHidden(previous.feeds).join() !== startHidden(options.feeds).join()) {
             this.hiddenFeeds = new Set(startHidden(options.feeds));
         }
-        void this.map?.setStyle(options.mapStyle, this.dark(), this.themeColors());
+        this.styleMap();
     }
 
     public getCardSize(): number {
@@ -346,6 +346,8 @@ export class MapFeedCard extends LitElement {
         this.ticker = setInterval(() => {
             this.ageing = this.options?.feeds.some((feed) => feed.maxAgeMinutes !== null) ?? false;
             if (this.ageing || this.selected || this.options?.list) this.requestUpdate();
+            // A map style that couldn't be loaded is asked for again, however quiet the feeds.
+            this.styleMap();
         }, TICK_MS);
         this.resizer = new ResizeObserver(([entry]) => {
             const width = entry?.contentRect.width ?? 0;
@@ -758,7 +760,7 @@ export class MapFeedCard extends LitElement {
         }
         this.followSheet();
         if (!this.map || !this.view) return;
-        void this.map.setStyle(this.options!.mapStyle, this.dark(), this.themeColors());
+        this.styleMap();
         this.map.update({ ...this.view.content, selected: this.selected });
         // A fit waits for something to frame, but not past a move: a feed left out of the framing may be what is being read.
         if (!this.fitted && this.map.moved) this.fitted = true;
@@ -931,6 +933,10 @@ export class MapFeedCard extends LitElement {
         } finally {
             this.mapStarting = false;
         }
+    }
+
+    private styleMap(): void {
+        void this.map?.setStyle(this.options!.mapStyle, this.dark(), this.themeColors());
     }
 
     private select(key: string | null): void {

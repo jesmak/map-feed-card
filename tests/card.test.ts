@@ -6,6 +6,8 @@ import { aircraftFeature, cameraFeature, feedState, roadworkLine, shipFeature, t
 // happy-dom has no WebGL, and the tile proxy is Home Assistant's; the card is tested without its map.
 const drawn = vi.hoisted(() => ({
     updates: [] as Array<Record<string, unknown>>,
+    /** How many times the card has asked the map for its style. */
+    styled: 0,
     fits: 0,
     bounds: null as unknown,
     byItems: false,
@@ -19,7 +21,9 @@ const drawn = vi.hoisted(() => ({
 vi.mock("../src/map", () => ({
     FeedMap: class {
         async init() {}
-        async setStyle() {}
+        async setStyle() {
+            drawn.styled += 1;
+        }
         update(content: Record<string, unknown>) {
             drawn.updates.push(content);
         }
@@ -248,6 +252,18 @@ describe("map-feed-card", () => {
             vi.advanceTimersByTime(90_000);
             await card.updateComplete;
             expect((drawn.updates.at(-1)!.points as unknown[]).length).toBe(0);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("asks for the map's style on the tick even when nothing is drawn again", async () => {
+        vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+        try {
+            await mount({ entities: ["sensor.ships"] }, { "sensor.ships": feedState("sensor.ships", [shipFeature()]) });
+            const before = { styled: drawn.styled, updates: drawn.updates.length };
+            vi.advanceTimersByTime(30_000);
+            expect({ styled: drawn.styled, updates: drawn.updates.length }).toEqual({ ...before, styled: before.styled + 1 });
         } finally {
             vi.useRealTimers();
         }

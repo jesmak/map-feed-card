@@ -1,4 +1,4 @@
-/*! map-feed-card 2.0.0 | MIT License */
+/*! map-feed-card 2.0.1 | MIT License */
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
@@ -29392,7 +29392,7 @@ function wrap(lon) {
   return lon > 180 ? lon - 360 : lon < -180 ? lon + 360 : lon;
 }
 
-// node_modules/@versatiles/style/dist/chunks/satellite-CtBttCmi.js
+// node_modules/@versatiles/style/dist/chunks/satellite-7bEBW6KR.js
 var colorOptionsKeys = Object.freeze([
   "background",
   "land",
@@ -31296,6 +31296,19 @@ function resolveTheme(theme, defaultPalette = "colorful", path = "theme") {
   }
   return checkPalette(String(theme), path, defaultPalette);
 }
+function vectorLayersOf(tileJSON) {
+  const layers = tileJSON.vector_layers;
+  return Array.isArray(layers) ? layers : [];
+}
+function landcoverLayerOf(tileJSON) {
+  return vectorLayersOf(tileJSON).find(({ id: id2, fields }) => id2 === "landcover" && fields !== null && typeof fields === "object" && "kind" in fields);
+}
+function isLandcoverTileset(tileJSON) {
+  return landcoverLayerOf(tileJSON) !== void 0 && vectorLayersOf(tileJSON).length === 1;
+}
+function isMergedLandcover(tileJSON) {
+  return landcoverLayerOf(tileJSON) !== void 0 && vectorLayersOf(tileJSON).some(({ id: id2 }) => id2 === "land");
+}
 var VERSATILES_HOST = "https://tiles.versatiles.org";
 function resolveDefaultBase() {
   const origin2 = globalThis?.document?.location?.origin;
@@ -31309,17 +31322,25 @@ function resolveDefaultBase() {
   }
 }
 var DEFAULT_BASE = resolveDefaultBase();
+function hasCustomScheme(url) {
+  const scheme = /^([a-z][a-z\d+.-]*):/i.exec(url)?.[1].toLowerCase();
+  return scheme !== void 0 && scheme !== "http" && scheme !== "https";
+}
 function resolveTileSource(base, value, fallback) {
   if (typeof value === "object")
     return value;
-  return resolveUrl(base, value ?? fallback);
+  const url = value ?? fallback;
+  return hasCustomScheme(url) ? url : resolveUrl(base, url);
 }
 function resolveOsmUrls(urls, path = "urls") {
-  checkKeys(urls, { base: true, osm: true, elevation: true, glyphsPattern: true, sprite: true }, path);
+  checkKeys(urls, { base: true, osm: true, landcover: true, elevation: true, glyphsPattern: true, sprite: true }, path);
   const base = urls?.base ?? DEFAULT_BASE;
+  const osm3 = resolveTileSource(base, urls?.osm, "/tiles/osm-vector/tiles.json");
+  const merged = urls?.landcover === void 0 && typeof osm3 === "object" && isMergedLandcover(osm3);
   return {
-    osm: resolveTileSource(base, urls?.osm, "/tiles/osm/tiles.json"),
-    elevation: resolveTileSource(base, urls?.elevation, "/tiles/elevation/tiles.json"),
+    osm: osm3,
+    landcover: merged ? osm3 : resolveTileSource(base, urls?.landcover, "/tiles/landcover-vector/tiles.json"),
+    elevation: resolveTileSource(base, urls?.elevation, "/tiles/elevation-raster/tiles.json"),
     glyphsPattern: resolveUrl(base, urls?.glyphsPattern ?? "/assets/glyphs/{fontstack}/{range}.pbf"),
     sprite: resolveSprite(base, urls?.sprite ?? [{ id: "base", url: "/assets/sprites/base" }])
   };
@@ -31328,9 +31349,9 @@ function resolveSatelliteUrls(urls, path = "urls") {
   checkKeys(urls, { base: true, satellite: true, osm: true, elevation: true, glyphsPattern: true, sprite: true }, path);
   const base = urls?.base ?? DEFAULT_BASE;
   return {
-    satellite: resolveTileSource(base, urls?.satellite, "/tiles/satellite/tiles.json"),
-    osm: resolveTileSource(base, urls?.osm, "/tiles/osm/tiles.json"),
-    elevation: resolveTileSource(base, urls?.elevation, "/tiles/elevation/tiles.json"),
+    satellite: resolveTileSource(base, urls?.satellite, "/tiles/satellite-raster/tiles.json"),
+    osm: resolveTileSource(base, urls?.osm, "/tiles/osm-vector/tiles.json"),
+    elevation: resolveTileSource(base, urls?.elevation, "/tiles/elevation-raster/tiles.json"),
     glyphsPattern: resolveUrl(base, urls?.glyphsPattern ?? "/assets/glyphs/{fontstack}/{range}.pbf"),
     sprite: resolveSprite(base, urls?.sprite ?? [{ id: "base", url: "/assets/sprites/base" }])
   };
@@ -31737,281 +31758,34 @@ function minimizeSatelliteOptions(options = {}, overlayGroups) {
   }
   return inOrderOf(options, out);
 }
-var SHORTBREAD_SCHEMA = {
-  addresses: { minzoom: 14, maxzoom: 14, fields: ["block", "housename", "housenumber", "unit"] },
-  aerialways: { minzoom: 12, maxzoom: 14, fields: ["kind"] },
-  boundaries: { minzoom: 0, maxzoom: 14, fields: ["admin_level", "disputed", "maritime"] },
-  boundary_labels: {
-    minzoom: 2,
-    maxzoom: 14,
-    fields: [
-      "admin_level",
-      "name",
-      "name_ar",
-      "name_de",
-      "name_el",
-      "name_en",
-      "name_es",
-      "name_fr",
-      "name_it",
-      "name_nl",
-      "name_pl",
-      "name_pt",
-      "name_uk",
-      "way_area"
-    ]
-  },
-  bridges: {
-    minzoom: 12,
-    maxzoom: 14,
-    fields: [
-      "kind",
-      "name",
-      "name_ar",
-      "name_de",
-      "name_el",
-      "name_en",
-      "name_es",
-      "name_fr",
-      "name_it",
-      "name_nl",
-      "name_pl",
-      "name_pt",
-      "name_uk"
-    ]
-  },
-  buildings: { minzoom: 14, maxzoom: 14, fields: ["dummy", "height", "hide_3d", "min_height"] },
-  dam_lines: { minzoom: 12, maxzoom: 14, fields: ["kind"] },
-  dam_polygons: { minzoom: 12, maxzoom: 14, fields: ["kind"] },
-  ferries: {
-    minzoom: 10,
-    maxzoom: 14,
-    fields: [
-      "kind",
-      "name",
-      "name_ar",
-      "name_de",
-      "name_el",
-      "name_en",
-      "name_es",
-      "name_fr",
-      "name_it",
-      "name_nl",
-      "name_pl",
-      "name_pt",
-      "name_uk"
-    ]
-  },
-  land: { minzoom: 0, maxzoom: 14, fields: ["kind"] },
-  ocean: { minzoom: 0, maxzoom: 14, fields: [] },
-  pier_lines: { minzoom: 12, maxzoom: 14, fields: ["kind"] },
-  pier_polygons: { minzoom: 12, maxzoom: 14, fields: ["kind"] },
-  place_labels: {
-    minzoom: 4,
-    maxzoom: 14,
-    fields: [
-      "kind",
-      "name",
-      "name_ar",
-      "name_de",
-      "name_el",
-      "name_en",
-      "name_es",
-      "name_fr",
-      "name_it",
-      "name_nl",
-      "name_pl",
-      "name_pt",
-      "name_uk",
-      "population"
-    ]
-  },
-  pois: {
-    minzoom: 14,
-    maxzoom: 14,
-    fields: [
-      "amenity",
-      "atm",
-      "cuisine",
-      "denomination",
-      "emergency",
-      "highway",
-      "historic",
-      "housename",
-      "housenumber",
-      "information",
-      "leisure",
-      "man_made",
-      "name",
-      "name_ar",
-      "name_de",
-      "name_el",
-      "name_en",
-      "name_es",
-      "name_fr",
-      "name_it",
-      "name_nl",
-      "name_pl",
-      "name_pt",
-      "name_uk",
-      "office",
-      "recycling:clothes",
-      "recycling:glass_bottles",
-      "recycling:paper",
-      "recycling:scrap_metal",
-      "religion",
-      "shop",
-      "sport",
-      "tourism",
-      "tower:type",
-      "vending"
-    ]
-  },
-  public_transport: {
-    minzoom: 11,
-    maxzoom: 14,
-    fields: [
-      "iata",
-      "kind",
-      "name",
-      "name_ar",
-      "name_de",
-      "name_el",
-      "name_en",
-      "name_es",
-      "name_fr",
-      "name_it",
-      "name_nl",
-      "name_pl",
-      "name_pt",
-      "name_uk"
-    ]
-  },
-  sites: { minzoom: 14, maxzoom: 14, fields: ["kind"] },
-  street_labels: {
-    minzoom: 10,
-    maxzoom: 14,
-    fields: [
-      "kind",
-      "name",
-      "name_ar",
-      "name_de",
-      "name_el",
-      "name_en",
-      "name_es",
-      "name_fr",
-      "name_it",
-      "name_nl",
-      "name_pl",
-      "name_pt",
-      "name_uk",
-      "ref",
-      "ref_cols",
-      "ref_rows",
-      "tunnel"
-    ]
-  },
-  street_labels_points: {
-    minzoom: 12,
-    maxzoom: 14,
-    fields: [
-      "kind",
-      "name",
-      "name_ar",
-      "name_de",
-      "name_el",
-      "name_en",
-      "name_es",
-      "name_fr",
-      "name_it",
-      "name_nl",
-      "name_pl",
-      "name_pt",
-      "name_uk",
-      "ref"
-    ]
-  },
-  street_polygons: { minzoom: 11, maxzoom: 14, fields: ["bridge", "kind", "rail", "service", "surface", "tunnel"] },
-  streets: {
-    minzoom: 5,
-    maxzoom: 14,
-    fields: [
-      "bicycle",
-      "bridge",
-      "horse",
-      "kind",
-      "link",
-      "oneway",
-      "oneway_reverse",
-      "rail",
-      "service",
-      "surface",
-      "tracktype",
-      "tunnel"
-    ]
-  },
-  streets_polygons_labels: {
-    minzoom: 14,
-    maxzoom: 14,
-    fields: [
-      "kind",
-      "name",
-      "name_ar",
-      "name_de",
-      "name_el",
-      "name_en",
-      "name_es",
-      "name_fr",
-      "name_it",
-      "name_nl",
-      "name_pl",
-      "name_pt",
-      "name_uk"
-    ]
-  },
-  water_lines: { minzoom: 9, maxzoom: 14, fields: ["bridge", "kind", "tunnel"] },
-  water_lines_labels: {
-    minzoom: 12,
-    maxzoom: 14,
-    fields: [
-      "bridge",
-      "kind",
-      "name",
-      "name_ar",
-      "name_de",
-      "name_el",
-      "name_en",
-      "name_es",
-      "name_fr",
-      "name_it",
-      "name_nl",
-      "name_pl",
-      "name_pt",
-      "name_uk",
-      "tunnel"
-    ]
-  },
-  water_polygons: { minzoom: 0, maxzoom: 14, fields: ["kind", "way_area"] },
-  water_polygons_labels: {
-    minzoom: 4,
-    maxzoom: 14,
-    fields: [
-      "kind",
-      "name",
-      "name_ar",
-      "name_de",
-      "name_el",
-      "name_en",
-      "name_es",
-      "name_fr",
-      "name_it",
-      "name_nl",
-      "name_pl",
-      "name_pt",
-      "name_uk",
-      "way_area"
-    ]
-  }
+var SHORTBREAD_DATA_FLOORS = {
+  addresses: { minzoom: 14 },
+  aerialways: { minzoom: 12 },
+  boundaries: { minzoom: 0 },
+  boundary_labels: { minzoom: 2 },
+  bridges: { minzoom: 12 },
+  buildings: { minzoom: 14 },
+  dam_lines: { minzoom: 12 },
+  dam_polygons: { minzoom: 12 },
+  ferries: { minzoom: 10 },
+  land: { minzoom: 7 },
+  mountain_peaks: { minzoom: 10 },
+  ocean: { minzoom: 0 },
+  pier_lines: { minzoom: 12 },
+  pier_polygons: { minzoom: 12 },
+  place_labels: { minzoom: 4 },
+  pois: { minzoom: 14 },
+  public_transport: { minzoom: 11 },
+  sites: { minzoom: 14 },
+  street_labels: { minzoom: 10 },
+  street_labels_points: { minzoom: 12 },
+  street_polygons: { minzoom: 11 },
+  streets: { minzoom: 5 },
+  streets_polygons_labels: { minzoom: 14 },
+  water_lines: { minzoom: 9 },
+  water_lines_labels: { minzoom: 12 },
+  water_polygons: { minzoom: 4 },
+  water_polygons_labels: { minzoom: 4 }
 };
 function normalizeAttribution(s5) {
   return s5.trim().replace(/\s+/g, " ").replace(/(\w)='([^']*)'/g, '$1="$2"');
@@ -32036,7 +31810,8 @@ function inlinedFields(tj2) {
     ...tj2.attribution && { attribution: normalizeAttribution(tj2.attribution) },
     // Only declare tileSize when the document states one (see the tile_size fix).
     ...tj2.tile_size !== void 0 && { tileSize: tj2.tile_size },
-    ...encodingField(tj2)
+    ...encodingField(tj2),
+    ..."vector_layers" in tj2 && Array.isArray(tj2.vector_layers) && tj2.vector_layers.length > 0 && { vector_layers: tj2.vector_layers }
   };
 }
 function vectorEncoding(tj2) {
@@ -32244,6 +32019,7 @@ var PROPERTY_DEFS = [
   { parent: "paint", types: "line", key: "line-blur", valueType: "plain" },
   { parent: "paint", types: "line", key: "line-color", short: "color", valueType: "color" },
   { parent: "paint", types: "line", key: "line-dasharray", valueType: "plain" },
+  { parent: "paint", types: "line", key: "line-gap-width", valueType: "plain" },
   { parent: "paint", types: "line", key: "line-opacity", short: "opacity", valueType: "plain" },
   { parent: "paint", types: "line", key: "line-pattern", short: "image", valueType: "plain" },
   { parent: "paint", types: "line", key: "line-width", short: "size", valueType: "plain" },
@@ -32353,6 +32129,15 @@ function rampFromZero(value) {
     return void 0;
   return value[zooms[0]] === 0 ? zooms[0] : void 0;
 }
+function withoutZeroStart(size) {
+  if ("stops" in size && typeof size.stops === "object")
+    return { ...size, stops: withFlatStart(size.stops) };
+  return withFlatStart(size);
+}
+function withFlatStart(stops) {
+  const [first, second] = Object.keys(stops).map(Number).sort((a4, b4) => a4 - b4);
+  return { ...stops, [first]: stops[second] };
+}
 function appearZoom(style) {
   const starts = [rampFromZero(style.opacity), rampFromZero(style.size)].filter((z3) => z3 !== void 0);
   return starts.length > 0 ? Math.max(...starts) : void 0;
@@ -32376,6 +32161,15 @@ function make(type, id2, opts) {
       ...appear != null ? fadeIn(appear, target) : {},
       ...disappear != null ? fadeOut(disappear, target) : {}
     };
+  }
+  if (type === "line" && (style.opacity == null || typeof style.opacity === "number")) {
+    const growsFrom = rampFromZero(style.size);
+    if (growsFrom)
+      style.opacity = fadeIn(growsFrom, style.opacity ?? 1);
+  }
+  const dashGrowsFrom = type === "line" && style.lineDasharray != null ? rampFromZero(style.size) : void 0;
+  if (dashGrowsFrom && dashGrowsFrom >= (rampFromZero(style.opacity) ?? 0)) {
+    style.size = withoutZeroStart(style.size);
   }
   const appearsAt = appearZoom(style);
   if (appearsAt !== void 0)
@@ -32579,7 +32373,7 @@ function buildGroupMaps(builds2) {
   return { layers: deepFreeze(layers), text: deepFreeze(text2) };
 }
 var deepFreeze = (map) => deepFreeze$1(map);
-var SOURCE_NAME$1 = "versatiles-shortbread";
+var SOURCE_NAME$2 = "versatiles-shortbread";
 function buildNameField(language, languageStrict) {
   if (!language || language === "local")
     return ["get", "name"];
@@ -32588,7 +32382,7 @@ function buildNameField(language, languageStrict) {
   return ["coalesce", ["get", "name_" + language], ["get", "name"]];
 }
 function buildContext(resolved) {
-  return buildLayerContext(resolved, { source: SOURCE_NAME$1, nameField: buildNameField });
+  return buildLayerContext(resolved, { source: SOURCE_NAME$2, nameField: buildNameField });
 }
 function* background(ctx) {
   yield background$1("background", { color: ctx.c.background });
@@ -32615,7 +32409,7 @@ var LAND = [
     kinds: ["garages", "residential"],
     color: (c5) => c5.areaResidential,
     appear: 10,
-    landcover: true,
+    landcover: ["residential"],
     group: "land.urban"
   },
   {
@@ -32626,7 +32420,7 @@ var LAND = [
     kinds: ["farmland", "farmyard", "greenhouse_horticulture", "orchard", "plant_nursery", "vineyard"],
     color: (c5) => c5.natureAgriculture,
     appear: 10,
-    landcover: true,
+    landcover: ["farmland"],
     group: "land.agriculture"
   },
   { id: "waste", kinds: ["landfill"], color: (c5) => c5.areaWaste, appear: 10, group: "land.urban" },
@@ -32665,16 +32459,23 @@ var LAND = [
     kinds: ["bare_rock", "scree", "shingle"],
     color: (c5) => c5.natureRock,
     appear: 11,
-    landcover: true,
+    landcover: ["bare_rock"],
     group: "land.rock"
   },
-  { id: "forest", kinds: ["forest"], color: (c5) => c5.natureWood, appear: 7, landcover: true, group: "land.forest" },
+  {
+    id: "forest",
+    kinds: ["forest"],
+    color: (c5) => c5.natureWood,
+    appear: 7,
+    landcover: ["forest"],
+    group: "land.forest"
+  },
   {
     id: "grass",
     kinds: ["grass", "grassland", "meadow", "wet_meadow"],
     color: (c5) => c5.natureGrass,
     appear: 11,
-    landcover: true,
+    landcover: ["grassland"],
     group: "land.vegetation"
   },
   {
@@ -32682,7 +32483,7 @@ var LAND = [
     kinds: ["heath", "scrub"],
     color: (c5) => c5.natureWood.blend(0.7, c5.natureSand),
     appear: 11,
-    landcover: true,
+    landcover: ["heath", "scrub"],
     group: "land.vegetation"
   },
   { id: "sand", kinds: ["beach", "sand"], color: (c5) => c5.natureSand, appear: 10, group: "land.sand" },
@@ -32691,7 +32492,7 @@ var LAND = [
     kinds: ["bog", "marsh", "string_bog", "swamp"],
     color: (c5) => c5.natureWetland,
     appear: 11,
-    landcover: true,
+    landcover: ["marsh", "swamp"],
     group: "land.wetland"
   }
 ];
@@ -32715,13 +32516,11 @@ function* landcover(ctx) {
     });
   }
 }
-var LANDCOVER_LAYERS = /* @__PURE__ */ new Set([
-  ...LAND.filter((def) => def.landcover).map((def) => "land-" + def.id),
-  // water_polygons kinds: the extension supplies `glacier` and `water` at z0–3.
-  "land-glacier",
-  "water-area"
+var LANDCOVER_KINDS = new Map([
+  ["land-glacier", ["glacier"]],
+  ...LAND.flatMap((def) => def.landcover ? [["land-" + def.id, def.landcover]] : []),
+  ["water-area", ["water"]]
 ]);
-var LAND_APPEAR_MIN = Math.min(...LAND.map((def) => def.appear));
 var LINE_SIZES = {
   river: { base: 1.2, stops: { 10: 0.8, 20: 6 } },
   canal: { base: 1.3, stops: { 13: 0.5, 20: 6 } },
@@ -32729,7 +32528,7 @@ var LINE_SIZES = {
   ditch: { base: 1.3, stops: { 13: 0.5, 20: 2 } }
 };
 var LINEAR_STRUCTURE_WIDTH = { 12: 0, 13: 1, 16: 4, 18: 18, 20: 90 };
-var LINE_MINZOOM = { stream: 14, ditch: 14 };
+var LINE_APPEAR = { river: 9, canal: 9, stream: 14, ditch: 14 };
 function* water(ctx) {
   const { c: c5, fg: fg2 } = ctx;
   const waterLine = c5.water.saturate(0.5).blend(0.07, fg2);
@@ -32741,7 +32540,7 @@ function* water(ctx) {
       lineCap: "round",
       lineJoin: "round",
       size: LINE_SIZES[kind],
-      minzoom: LINE_MINZOOM[kind],
+      appear: LINE_APPEAR[kind],
       group: "water.rivers"
     });
   }
@@ -32875,10 +32674,9 @@ function* airport(ctx) {
     color: c5.roadStreet,
     lineCap: "butt",
     lineJoin: "round",
-    // No opacity ramp: the width curve already grows from 0 at z13, which is the appearance
-    // transition — same as `:outline` above. A ramp copied from the runway (11 → 12) used to sit
-    // here, but the runway widens from z11 and the taxiway only from z13, so it had finished
-    // before the derived `minzoom` let the layer draw at all.
+    // The width curve grows from 0 at z13, and `make` fades the line in there — same as `:outline` above.
+    // A ramp copied from the runway (11 → 12) used to sit here, but the runway widens from z11 and the
+    // taxiway only from z13, so it had finished before the derived `minzoom` let the layer draw at all.
     size: { 13: 0, 14: 1, 15: 8, 16: 12, 18: 18, 20: 36 },
     group: "airport"
   });
@@ -32933,7 +32731,7 @@ function* boundaries$1(ctx, vocab) {
   const { COUNTRY, DISPUTED, STATE, MARITIME } = filters(vocab);
   const countryCasingSize = { 0: 0, 3: 2, 10: 8 };
   const countryLineSize = { 0: 0, 3: 1, 10: 4 };
-  const stateCasingSize = { 7: 0, 8: 2, 10: 4 };
+  const stateCasingSize = { 7: 2, 8: 2, 10: 4 };
   const stateLineSize = { 7: 0, 8: 1, 10: 2 };
   const casing = { sourceLayer: vocab.sourceLayer, color: c5.background, opacity: 0.75, lineCap: lineCap$1, lineJoin: lineJoin$1 };
   yield line("boundary-country:outline", {
@@ -32952,6 +32750,7 @@ function* boundaries$1(ctx, vocab) {
     ...casing,
     filter: STATE,
     size: stateCasingSize,
+    appear: 7,
     group: "boundaries.state"
   });
   yield line("boundary-country", {
@@ -33000,8 +32799,10 @@ function* buildings$1(ctx, vocab) {
   const { c: c5 } = ctx;
   if (ctx.features.buildings === "extruded")
     return;
+  const filter = vocab.part ? ["!=", ["get", vocab.part], true] : void 0;
   yield fill("building:outline", {
     sourceLayer: vocab.sourceLayer,
+    filter,
     color: c5.buildingBg,
     appear: BUILDINGS_APPEAR_ZOOM,
     // fade in over z14→15 (matches OSM Bright `building-top`)
@@ -33009,6 +32810,7 @@ function* buildings$1(ctx, vocab) {
   });
   yield fill("building", {
     sourceLayer: vocab.sourceLayer,
+    filter,
     color: c5.building,
     appear: BUILDINGS_APPEAR_ZOOM,
     fillTranslate: [-2, -2],
@@ -33044,34 +32846,52 @@ var PEDESTRIAN_WIDTH = {
 };
 var YELLOW = /* @__PURE__ */ new Set(["motorway", "trunk", "primary", "secondary", "arterial"]);
 var isServiceLike = (base, vocab) => vocab.serviceBases.includes(base);
+var linkParent = (base) => base === "arterial" ? "secondary" : base;
 function streetAppear(base, isLink, vocab) {
-  if (isLink)
-    return base === "motorway" ? 12 : 13;
+  if (isLink && base === "arterial")
+    return Math.min(vocab.appear.primary ?? 12, vocab.appear.secondary ?? 12);
   return vocab.appear[base] ?? 12;
 }
+var LINK_SHARE = 0.75;
+var LINK_WIDTH = {
+  outline: { 16: 7, 18: 14, 20: 40 },
+  main: { 16: 5, 18: 12, 20: 38 }
+};
+function linkWidth(base, isOutline, vocab) {
+  const parent = linkParent(base);
+  const fill2 = linearStops(classWidth(parent, false, vocab));
+  const casing = linearStops(classWidth(parent, true, vocab));
+  const zooms = [.../* @__PURE__ */ new Set([...fill2.keys(), ...casing.keys()])].filter((z3) => z3 <= 14).sort((p4, q2) => p4 - q2);
+  const round = (v3) => Math.round(v3 * 100) / 100;
+  const low = zooms.map((z3) => {
+    const main = stopsAt(fill2, z3) * LINK_SHARE;
+    return [z3, round(isOutline ? main + stopsAt(casing, z3) - stopsAt(fill2, z3) : main)];
+  });
+  return { ...Object.fromEntries(low), ...isOutline ? LINK_WIDTH.outline : LINK_WIDTH.main };
+}
 function streetWidth(base, isLink, isOutline, vocab) {
+  if (isLink && base !== "tertiary")
+    return { size: linkWidth(base, isOutline, vocab) };
+  return { size: classWidth(base, isOutline, vocab) };
+}
+function classWidth(base, isOutline, vocab) {
   if (isServiceLike(base, vocab))
-    return isOutline ? { size: { 14: 1, 16: 3, 18: 12, 19: 32, 20: 48 } } : { size: { 14: 1, 16: 2, 18: 10, 19: 28, 20: 40 } };
-  if (isLink) {
-    if (base === "tertiary")
-      return { size: isOutline ? MINOR_WIDTH.outline : MINOR_WIDTH.main };
-    return isOutline ? { size: { 12: 2, 14: 3, 16: 7, 18: 14, 20: 40 } } : { size: { 12: 1, 14: 2, 16: 5, 18: 12, 20: 38 } };
-  }
+    return isOutline ? { 14: 1, 16: 3, 18: 12, 19: 32, 20: 48 } : { 14: 1, 16: 2, 18: 10, 19: 28, 20: 40 };
   switch (base) {
     case "motorway":
-      return isOutline ? { size: { 5: 0, 6: 2, 10: 5, 14: 5, 16: 14, 18: 38, 19: 84, 20: 168 } } : { size: { 5: 0, 6: 1, 10: 4, 14: 4, 16: 12, 18: 36, 19: 80, 20: 160 } };
+      return isOutline ? { 5: 0, 6: 2, 10: 5, 14: 5, 16: 14, 18: 38, 19: 84, 20: 168 } : { 5: 0, 6: 1, 10: 4, 14: 4, 16: 12, 18: 36, 19: 80, 20: 160 };
     case "trunk":
-      return isOutline ? { size: { 6: 0, 7: 2, 10: 4, 14: 6, 16: 12, 18: 36, 19: 74, 20: 144 } } : { size: { 6: 0, 7: 1, 10: 3, 14: 5, 16: 10, 18: 34, 19: 70, 20: 140 } };
+      return isOutline ? { 6: 0, 7: 2, 10: 4, 14: 6, 16: 12, 18: 36, 19: 74, 20: 144 } : { 6: 0, 7: 1, 10: 3, 14: 5, 16: 10, 18: 34, 19: 70, 20: 140 };
     case "primary":
-      return isOutline ? { size: { 8: 0, 9: 2, 10: 4, 14: 6, 16: 12, 18: 36, 19: 74, 20: 144 } } : { size: { 8: 0, 9: 1, 10: 3, 14: 5, 16: 10, 18: 34, 19: 70, 20: 140 } };
+      return isOutline ? { 8: 0, 9: 2, 10: 4, 14: 6, 16: 12, 18: 36, 19: 74, 20: 144 } : { 8: 0, 9: 1, 10: 3, 14: 5, 16: 10, 18: 34, 19: 70, 20: 140 };
     case "secondary":
-      return isOutline ? { size: { 11: 2, 14: 5, 16: 8, 18: 30, 19: 68, 20: 138 } } : { size: { 11: 1, 14: 4, 16: 6, 18: 28, 19: 64, 20: 130 } };
+      return isOutline ? { 11: 2, 14: 5, 16: 8, 18: 30, 19: 68, 20: 138 } : { 11: 1, 14: 4, 16: 6, 18: 28, 19: 64, 20: 130 };
     case "track":
-      return isOutline ? { size: { 14: 2, 16: 4, 18: 18, 19: 48, 20: 96 } } : { size: { 14: 1, 16: 3, 18: 16, 19: 44, 20: 88 } };
+      return isOutline ? { 14: 2, 16: 4, 18: 18, 19: 48, 20: 96 } : { 14: 1, 16: 3, 18: 16, 19: 44, 20: 88 };
     case "pedestrian":
-      return { size: isOutline ? PEDESTRIAN_WIDTH.outline : PEDESTRIAN_WIDTH.main };
+      return isOutline ? PEDESTRIAN_WIDTH.outline : PEDESTRIAN_WIDTH.main;
     default:
-      return { size: isOutline ? MINOR_WIDTH.outline : MINOR_WIDTH.main };
+      return isOutline ? MINOR_WIDTH.outline : MINOR_WIDTH.main;
   }
 }
 function classColors(c5, fg2, base, vocab) {
@@ -33123,7 +32943,7 @@ function bicycleStyle(ctx, base, vocab) {
     color: c5.transitCycle,
     // the overlay covers the street it marks, so it takes that street's own width
     size: base === "pedestrian" ? PEDESTRIAN_WIDTH.main : MINOR_WIDTH.main,
-    opacity: { 12: 0, 13: 1 }
+    opacity: fadeIn(streetAppear(base, false, vocab))
   };
 }
 var WAY_CONTRAST = 0.15;
@@ -33143,42 +32963,44 @@ function wayStyle(ctx, t6, isOutline) {
     size: { 13: 0, 14: 1, 15: 1, 18: 4, 20: 6 }
   };
 }
-function transportStyle(ctx, t6, isOutline) {
+function transportStyle(ctx, t6, isOutline, vocab) {
   const { c: c5, fg: fg2, bg: bg2 } = ctx;
   if (t6 === "ferry")
     return isOutline ? null : {
-      minzoom: 10,
       // closest derivation of OSM Bright's ferry teal (#6c9fb6) from the single water color;
       // blend toward `fg` (black in light mode / white in dark mode) rather than absolute darken
       color: c5.water.saturate(0.8).blend(0.3, fg2),
       size: 1.1,
-      opacity: { 10: 0, 11: 1 },
+      opacity: fadeIn(vocab.transportAppear?.ferry ?? 10),
       lineDasharray: [2, 2],
       lineJoin
       // OSM Bright: ferry cap butt (default) / join round
     };
   const isService = t6.endsWith("-service");
   const rt2 = isService ? t6.slice(0, -"-service".length) : t6;
+  const appear = vocab.transportAppear?.[rt2];
   let r7;
   if (rt2 === "rail" || rt2 === "lightrail") {
-    if (isService)
-      r7 = isOutline ? { color: c5.transitRail, size: { 14: 0, 15: 1, 16: 1, 20: 14 } } : { color: c5.transitRail.blend(0.3, bg2), lineDasharray: [2, 2], size: { 15: 0, 16: 1, 20: 10 } };
-    else
+    if (isService) {
+      const width = vocab.serviceRailWidth ?? { 14: 0, 15: 1, 16: 1, 20: 14 };
+      r7 = isOutline ? {
+        color: c5.transitRail,
+        size: width,
+        opacity: vocab.serviceRailOpacity ?? fadeIn(Math.min(...Object.keys(width).map(Number)))
+      } : {
+        color: c5.transitRail.blend(0.3, bg2),
+        lineDasharray: [2, 2],
+        size: { 15: 0, 16: 1, 20: 10 },
+        opacity: fadeIn(15)
+      };
+    } else
       r7 = isOutline ? (
         // The casing is a hairline well before its width ramp starts moving, so its fade-in is what
-        // puts it on the map — and z11 is the earliest zoom at which putting it there is honest.
-        //
-        // Shortbread ships service tracks (yards, sidings, spurs, crossovers) from z10 but the
-        // `service` attribute that identifies them only from z11, so at z10 a marshalling yard is
-        // indistinguishable from a main line: at Maschen that is 270 km of track in one tile that
-        // this layer would have to draw at full mainline weight. Below z10 the data is clean —
-        // service tracks are simply absent — so z8/z9 would be safe, but appearing at z8, blooming
-        // into a solid mass at z10 and thinning again at z11 is worse than starting at z11. If the
-        // schema ever supplies `service` from z10, this can move back down.
+        // puts it on the map, at the zoom each schema's tiles allow (`railAppear`, `transportAppear`).
         {
           color: c5.transitRail,
           size: { 8: 1, 13: 1, 15: 1, 20: 14 },
-          opacity: fadeIn(11)
+          opacity: fadeIn(appear ?? vocab.railAppear ?? 11)
         }
       ) : {
         color: c5.transitRail.blend(0.3, bg2),
@@ -33192,7 +33014,7 @@ function transportStyle(ctx, t6, isOutline) {
     r7 = isOutline ? {
       color: c5.transitSubway,
       size: { 11: 0, 12: 1, 15: 3, 16: 3, 18: 6, 19: 8, 20: 10 },
-      opacity: fadeIn(11)
+      opacity: fadeIn(appear ?? 11)
     } : {
       color: c5.transitSubway.blend(0.3, bg2),
       lineDasharray: [2, 2],
@@ -33202,7 +33024,7 @@ function transportStyle(ctx, t6, isOutline) {
   } else {
     if (isService)
       return null;
-    r7 = isOutline ? { color: c5.transitRail, size: { 15: 0, 16: 5, 18: 7, 20: 20 }, lineDasharray: [0.1, 0.5] } : { size: { 13: 0, 16: 1, 17: 2, 18: 3, 20: 5 }, color: c5.transitRail };
+    r7 = isOutline ? { color: c5.transitRail, size: { 15: 0, 16: 5, 18: 7, 20: 20 }, lineDasharray: [0.1, 0.5] } : { size: { [appear ?? 13]: 0, 16: 1, 17: 2, 18: 3, 20: 5 }, color: c5.transitRail };
   }
   return r7;
 }
@@ -33221,10 +33043,16 @@ function bridgeDeckStyle(ctx, s5, vocab) {
   const isLink = t6.endsWith("-link");
   const bt2 = isLink ? t6.slice(0, -5) : t6;
   if (isLink) {
-    if (bt2 === "motorway")
-      return { ...base, minzoom: 12, size: { 12: 3, 14: 4, 16: 10, 18: 20, 20: 56 } };
-    if (bt2 === "trunk" || bt2 === "primary" || bt2 === "secondary" || bt2 === "arterial")
-      return { ...base, minzoom: 13, size: { 12: 3, 14: 4, 16: 10, 18: 20, 20: 56 } };
+    if (bt2 === "motorway" || bt2 === "trunk" || bt2 === "primary" || bt2 === "secondary" || bt2 === "arterial") {
+      const appear = streetAppear(bt2, true, vocab);
+      const casing = linearStops(linkWidth(bt2, true, vocab));
+      const low = [...casing].filter(([z3]) => z3 <= 14).map(([z3, v3]) => [z3, v3 > 0 ? v3 + 2 : 0]);
+      return {
+        ...base,
+        opacity: { [appear]: 0, [appear + 1]: 0.5 },
+        size: { ...Object.fromEntries(low), 16: 10, 18: 20, 20: 56 }
+      };
+    }
     return { ...base, size: { 12: 3, 14: 4, 16: 8, 18: 36, 19: 90, 20: 179 }, opacity: { 12: 0, 13: 1 } };
   }
   if (vocab.minorBases.includes(bt2))
@@ -33254,8 +33082,10 @@ function bridgeDeckStyle(ctx, s5, vocab) {
   }
 }
 function roadStyle(ctx, id2, vocab) {
-  if (id2 === "bridge")
-    return { color: ctx.c.land.blend(0.02, ctx.fg), fillAntialias: true, opacity: 0.8 };
+  if (id2 === "bridge") {
+    const from = vocab.bridgeAppear ?? 12;
+    return { color: ctx.c.land.blend(0.02, ctx.fg), fillAntialias: true, opacity: { [from]: 0, [from + 1]: 0.8 } };
+  }
   let prefix = "";
   let s5 = id2;
   if (s5.startsWith("tunnel-")) {
@@ -33276,18 +33106,19 @@ function roadStyle(ctx, id2, vocab) {
   if (suffix === ":bridge")
     return bridgeDeckStyle(ctx, s5, vocab);
   if (s5.startsWith("aerialway")) {
+    const opacity = { 13: 0, 14: 1 };
     if (suffix === ":outline")
-      return { color: ctx.c.transitRail, minzoom: 13, size: { base: 1, stops: { 11: 1, 19: 2.5 } }, lineCap };
+      return { color: ctx.c.transitRail, opacity, size: { base: 1, stops: { 11: 1, 19: 2.5 } }, lineCap };
     return {
       color: ctx.c.transitRail,
-      minzoom: 13,
+      opacity,
       size: { base: 1, stops: { 11: 3, 19: 5.5 } },
       lineDasharray: [2, 3],
       lineCap
     };
   }
   if (s5.startsWith("transport-"))
-    return transportStyle(ctx, s5.slice("transport-".length), suffix === ":outline");
+    return transportStyle(ctx, s5.slice("transport-".length), suffix === ":outline", vocab);
   if (s5.startsWith("way-"))
     return wayStyle(ctx, s5.slice("way-".length), suffix === ":outline");
   if (s5.startsWith("street-")) {
@@ -33349,12 +33180,16 @@ var UNDERGROUND = {
   // came out darker than the ground, as black bars along every tunnel — and on a tinted land (a mid
   // blue, say) it pushed every tunnel far away from the map's own colours. Fading toward the land is
   // what "sinks into the ground" means, in any theme.
-  //
-  // KNOWN GAP: a road whose colour is already close to the land has nowhere to fade to — the white
-  // minor roads of a light theme move by a hair — and reads the same underground as on the surface.
-  // Only a cue that is not a colour can mark those; a dashed casing does it, and is what the test
-  // records as missing. See the exception list there before assuming a road was simply forgotten.
   fade: 0.45,
+  // The opacity of everything in a road or path tunnel except its casing. A fixed colour can only match
+  // one land, and over a park, a forest or water an opaque tunnel stood out as a pale stripe (issue #150);
+  // translucent, it shows whatever lies above it. Tuned at the Großer Tiergarten: at 0.3 a tunnel all but
+  // vanished in colorful-dark, at 0.5 its centre was still half the road's colour.
+  fill: 0.4,
+  // The least width of a road tunnel's casing on each side, in px, from the zoom the tiles mark tunnels. The
+  // casing is drawn hollow (see `hollowCasing`) and opaque, and is the cue that keeps a tunnel readable once
+  // its fill is translucent. The width tables leave as little as 0.5 px a side, which barely shows.
+  edge: 1,
   // Rail is the exception (see `underground`): it keeps the translucency the old style gave it.
   translucency: 0.5
 };
@@ -33365,11 +33200,69 @@ function scaleOpacity(opacity, factor) {
     return opacity * factor;
   return Object.fromEntries(Object.entries(opacity).map(([z3, v3]) => [Number(z3), v3 * factor]));
 }
-function underground(ctx, id2, s5) {
+function underground(ctx, id2, s5, marked, fill2) {
   const color3 = typeof s5.color === "object" ? s5.color.blend(UNDERGROUND.fade, ctx.c.land) : s5.color;
-  if (id2.startsWith("tunnel-transport-"))
-    return { ...s5, color: color3, opacity: scaleOpacity(s5.opacity, UNDERGROUND.translucency) };
-  return { ...s5, color: color3 };
+  const takesOver = marked !== void 0 && drawnBefore(s5, marked);
+  const out = { ...s5, color: takesOver ? changeFrom(s5.color, color3, marked) : color3 };
+  const rail = id2.startsWith("tunnel-transport-");
+  if (fill2 && !rail)
+    return { ...out, ...hollowCasing(s5, fill2, marked) };
+  const factor = rail ? UNDERGROUND.translucency : UNDERGROUND.fill;
+  out.opacity = takesOver ? dimFrom(s5.opacity, factor, marked) : scaleOpacity(s5.opacity, factor);
+  return out;
+}
+function hollowCasing(casing, fill2, marked) {
+  const outer = linearStops(casing.size);
+  const inner = linearStops(fill2.size);
+  const from = Math.min(...outer.keys());
+  const floor = outer.get(from) === 0 ? from : -Infinity;
+  const zooms = [.../* @__PURE__ */ new Set([...outer.keys(), ...inner.keys(), ...marked === void 0 ? [] : [marked, marked + 1]])].filter((z3) => z3 >= floor).sort((p4, q2) => p4 - q2);
+  const size = Object.fromEntries(zooms.map((z3) => {
+    const [o8, i7] = [stopsAt(outer, z3), stopsAt(inner, z3)];
+    const edge = Math.max(0, (o8 - i7) / 2);
+    const least = o8 === 0 || marked !== void 0 && z3 <= marked ? 0 : UNDERGROUND.edge;
+    return [z3, Math.max(edge, least)];
+  }));
+  return { size, lineGapWidth: fill2.size };
+}
+function linearStops(size) {
+  if (typeof size === "number")
+    return /* @__PURE__ */ new Map([[0, size]]);
+  if (size === void 0 || "stops" in size)
+    throw new Error(`hollowCasing: unsupported width ${JSON.stringify(size)}`);
+  return new Map(Object.entries(size).map(([z3, v3]) => [Number(z3), v3]));
+}
+function stopsAt(stops, zoom) {
+  return opacityAt(Object.fromEntries(stops), zoom);
+}
+function drawnBefore(s5, zoom) {
+  return Math.max(rampFromZero(s5.opacity) ?? 0, rampFromZero(s5.size) ?? 0) < zoom;
+}
+function changeFrom(surface, own, zoom) {
+  if (!surface || String(surface) === String(own))
+    return own;
+  return { [zoom]: surface, [zoom + 1]: own };
+}
+function opacityAt(opacity, zoom) {
+  if (typeof opacity !== "object")
+    return opacity ?? 1;
+  const stops = Object.keys(opacity).map(Number).sort((p4, q2) => p4 - q2);
+  const next = stops.findIndex((z3) => z3 >= zoom);
+  if (next < 1)
+    return opacity[stops[next < 0 ? stops.length - 1 : 0]];
+  const [z0, z1] = [stops[next - 1], stops[next]];
+  return opacity[z0] + (opacity[z1] - opacity[z0]) * (zoom - z0) / (z1 - z0);
+}
+function dimFrom(opacity, factor, zoom) {
+  const zooms = [...Object.keys(typeof opacity === "object" ? opacity : {}).map(Number), zoom, zoom + 1];
+  return Object.fromEntries(zooms.map((z3) => [z3, opacityAt(opacity, z3) * (z3 > zoom ? factor : 1)]));
+}
+function bridgeFromMark(s5, surface, marked, id2) {
+  if (!drawnBefore(s5, marked))
+    return s5;
+  if (id2.endsWith(":bridge"))
+    return { ...s5, opacity: { [marked]: 0, [marked + 1]: opacityAt(s5.opacity, marked + 1) } };
+  return { ...s5, color: changeFrom(surface?.color, s5.color, marked) };
 }
 function* emitRoads(ctx, structures, vocab) {
   for (const def of structures) {
@@ -33379,7 +33272,13 @@ function* emitRoads(ctx, structures, vocab) {
       continue;
     if (d4.type === "line" && d4.id.startsWith("bridge-"))
       style.lineCap = "butt";
-    const placed = d4.id.startsWith("tunnel-") ? underground(ctx, d4.id, style) : style;
+    const marked = vocab.structuresMarked;
+    let placed = style;
+    if (d4.id.startsWith("tunnel-")) {
+      const fill2 = d4.id.endsWith(":outline") ? roadStyle(ctx, d4.id.slice(0, -":outline".length), vocab) : null;
+      placed = underground(ctx, d4.id, style, marked, fill2);
+    } else if (d4.id.startsWith("bridge-") && marked !== void 0)
+      placed = bridgeFromMark(style, roadStyle(ctx, d4.id.slice("bridge-".length), vocab), marked, d4.id);
     const make2 = d4.type === "fill" ? fill : line;
     yield make2(d4.id, {
       sourceLayer: d4["source-layer"],
@@ -33470,7 +33369,7 @@ function* transitStops$1(ctx, stops) {
     });
   }
 }
-var VOCAB$2 = { sourceLayer: "buildings", height: "height", minHeight: "min_height" };
+var VOCAB$2 = { sourceLayer: "buildings", height: "height", minHeight: "min_height", part: "part" };
 function* buildings(ctx) {
   yield* buildings$1(ctx, VOCAB$2);
 }
@@ -33650,6 +33549,21 @@ var VOCAB$1 = {
   // `minor` and `bus` are the classes the merged street layers are named after (`STREET_CLASSES`).
   minorBases: ["minor", "residential", "unclassified", "livingstreet"],
   serviceBases: ["service", "bus", "busway", "busguideway"],
+  bridgeAppear: 12,
+  // Measured on tiles around six places (November 2026): no `tunnel` or `bridge` below z11.
+  structuresMarked: 11,
+  // Service tracks (yards, sidings, spurs) arrive at z10, and the `early_attributes` experiment of
+  // planetiler-shortbread, which the VersaTiles tiles are built with, supplies `service` from z10 too. Tiles
+  // built without it get `service` from z11, so a marshalling yard looks like main line while it fades in over
+  // z10–11: at Maschen, 270 km of track in one tile. Accepted, because only those tiles are affected.
+  //
+  // Main lines exist from z8, with no service tracks yet, but this starts where the attribute does. Below it, the
+  // map shows no rail, as in the other schemas.
+  railAppear: 10,
+  // The tiles have service tracks from z10, so they fade in there, with the main lines. They stay hairlines up to
+  // z14 and faint up to z13: at full strength, a large yard's parallel tracks close up into a solid grey mass.
+  serviceRailWidth: { 10: 0, 11: 0.1, 12: 0.15, 13: 0.2, 14: 0.4, 15: 1, 16: 1, 20: 14 },
+  serviceRailOpacity: { 10: 0, 11: 0.4, 13: 1 },
   appear: {
     motorway: 5,
     trunk: 6,
@@ -34329,7 +34243,7 @@ function* shortbreadLayers(ctx) {
   yield* buildings3d(ctx);
 }
 function buildStyleLayers(ctx) {
-  return buildLayers(ctx, SHORTBREAD_SCHEMA, shortbreadLayers(ctx));
+  return buildLayers(ctx, SHORTBREAD_DATA_FLOORS, shortbreadLayers(ctx));
 }
 var SLOT_IDS = Object.freeze({
   belowFills: SLOT_BELOW_FILLS,
@@ -34399,6 +34313,11 @@ function addHillshade(style, options, light, elevation) {
   const insertAt = hillshadeInsertIndex(style.layers);
   style.layers.splice(insertAt, 0, layer);
 }
+var SOURCE_NAME$1 = "versatiles-landcover";
+var SOURCE_LAYER = "landcover";
+var DEFAULT_MAXZOOM = 10;
+var overzoomedOpacity = () => ["interpolate", ["linear"], ["zoom"], 12, 1, 14, 0.25];
+var endingOpacity = (maxzoom) => ["interpolate", ["linear"], ["zoom"], maxzoom, 1, maxzoom + 1, 0];
 function fadedInOpacity(value) {
   if (typeof value === "number")
     return value;
@@ -34412,16 +34331,41 @@ function fadedInOpacity(value) {
   }
   return 1;
 }
-function addLandcover(style, landcoverLayers) {
-  for (const layer of style.layers) {
-    if (!landcoverLayers.has(layer.id))
-      continue;
-    if (layer.type !== "fill")
-      continue;
-    const paint = layer.paint ?? (layer.paint = {});
-    paint["fill-opacity"] = fadedInOpacity(paint["fill-opacity"]);
-    delete layer.minzoom;
+function sameSource(a4, b4) {
+  return a4 === b4 || typeof a4 === "object" && typeof b4 === "object" && JSON.stringify(a4) === JSON.stringify(b4);
+}
+function addLandcover(style, placement) {
+  const { kinds, beforeId, source, osm: osm3 } = placement;
+  const merged = sameSource(source, osm3.source);
+  const tileJSON = typeof source === "object" ? source : void 0;
+  const layerMaxzoom = tileJSON && landcoverLayerOf(tileJSON)?.maxzoom;
+  const overzooms = !merged || layerMaxzoom !== void 0 && layerMaxzoom >= (tileJSON?.maxzoom ?? Infinity);
+  const maxzoom = layerMaxzoom ?? DEFAULT_MAXZOOM;
+  const fills = style.layers.flatMap((layer) => {
+    const layerKinds = kinds.get(layer.id);
+    if (layerKinds === void 0 || layer.type !== "fill")
+      return [];
+    const { minzoom: _3, ...rest } = layer;
+    const ramp = overzooms ? overzoomedOpacity() : endingOpacity(maxzoom);
+    return [
+      {
+        ...rest,
+        id: `landcover-${layer.id}`,
+        source: merged ? osm3.id : SOURCE_NAME$1,
+        "source-layer": SOURCE_LAYER,
+        filter: ["in", ["get", "kind"], ["literal", [...layerKinds]]],
+        paint: { ...layer.paint, "fill-opacity": scaleValue(ramp, fadedInOpacity(layer.paint?.["fill-opacity"])) }
+      }
+    ];
+  });
+  if (fills.length === 0)
+    return;
+  if (!merged) {
+    const stated = typeof source === "string" && !source.includes("{z}");
+    const extra = stated ? {} : { maxzoom: layerMaxzoom ?? tileJSON?.maxzoom ?? DEFAULT_MAXZOOM };
+    style.sources[SOURCE_NAME$1] = buildSourceDescriptor("vector", source, extra);
   }
+  style.layers.splice(style.layers.findIndex((layer) => layer.id === beforeId), 0, ...fills);
 }
 function applyIcon(style, icon) {
   if (icon.scale === 1 && icon.spacing === 1)
@@ -34623,9 +34567,7 @@ function buildBase(resolved) {
   return style;
 }
 function supportsLandcover(tileJSON) {
-  const layers = tileJSON.vector_layers ?? [];
-  const land = layers.find((layer) => layer.id === "land");
-  return land?.minzoom !== void 0 && land.minzoom < LAND_APPEAR_MIN;
+  return isLandcoverTileset(tileJSON) || isMergedLandcover(tileJSON);
 }
 function osmFn(options) {
   const resolved = resolveOsm(options);
@@ -34640,7 +34582,12 @@ function osmFn(options) {
     addTerrain(style, resolved.features.terrain, resolved.urls.elevation);
   }
   if (resolved.features.landcover) {
-    addLandcover(style, LANDCOVER_LAYERS);
+    addLandcover(style, {
+      kinds: LANDCOVER_KINDS,
+      beforeId: SLOT_IDS.belowFills,
+      source: resolved.urls.landcover,
+      osm: { id: SOURCE_NAME, source: resolved.urls.osm }
+    });
   }
   configure3DLighting(style, resolved.light, resolved.projection, resolved.sky);
   if (resolved.sky) {
@@ -34677,8 +34624,8 @@ var osm = Object.assign(osmFn, {
   /** Return the language codes available in a given TileJSON. */
   languages: getLanguages,
   /**
-   * Whether a tileset can back `features.landcover`: its `land` layer starts below the zoom where
-   * plain Shortbread's first land kind appears, so it carries the low-zoom landcover extension.
+   * Whether a tileset can back `features.landcover`: it is the land cover on its own, for
+   * `urls.landcover`, or Shortbread with the land cover merged in, for `urls.osm`.
    */
   supportsLandcover,
   /** Stable layer IDs for use as MapLibre `beforeId`. */
@@ -34686,10 +34633,12 @@ var osm = Object.assign(osmFn, {
   /** How `guessStyle` recognises a Shortbread tileset and builds a style for it. */
   tileset: {
     id: "shortbread",
-    sourceLayers: Object.keys(SHORTBREAD_SCHEMA),
+    sourceLayers: Object.keys(SHORTBREAD_DATA_FLOORS),
     // `osmFn`, not `osm`: referring to the exported const inside its own initialiser makes its type
     // circular, which TypeScript resolves by widening the whole statics object to `any`.
-    build: (source, urls) => osmFn({ urls: { ...urls, osm: source } })
+    // A tileset with the land cover merged in gets it drawn. Inlined, because the land cover's last zoom
+    // is in the document, which a style that only references it can't read.
+    build: (source, urls, tileJSON) => tileJSON && isMergedLandcover(tileJSON) ? osmFn({ features: { landcover: true }, urls: { ...urls, osm: tileJSON } }) : osmFn({ urls: { ...urls, osm: source } })
   },
   /** Resolve raw OsmOptions to a fully validated ResolvedOsm. */
   resolveOptions: resolveOsm
@@ -34823,7 +34772,7 @@ var satellite = Object.assign(satelliteFn, {
   resolveOptions: resolveSatellite
 });
 
-// node_modules/@versatiles/style/dist/chunks/code-Buy737mr.js
+// node_modules/@versatiles/style/dist/chunks/code-BljjXzxo.js
 function validateOptions(resolve, options, root) {
   const { value, issues } = collectIssues(() => resolve(options));
   if (issues.length === 0)
@@ -35212,7 +35161,7 @@ function fitPadding({ top, bottom }) {
 }
 var TRAIL_STEP_PX = 1;
 var TRAIL_FRAME_MS = 200;
-var RECOVERY_THROTTLE_MS = 3e4;
+var RETRY_MS = 3e4;
 var SHAPES = "feed-shapes";
 var AREAS = "feed-areas";
 var AHEAD = "feed-ahead";
@@ -35235,8 +35184,8 @@ var FeedMap = class {
     this.drawn = null;
     /** Counts the style requests, so only the newest one is drawn. */
     this.styleRequest = 0;
-    /** Set when the newest style couldn't be loaded, so the same one is asked for again. */
-    this.styleFailed = false;
+    /** When the newest style couldn't be loaded, or 0 when it could. The same one is asked for again after a while. */
+    this.styleFailedAt = 0;
     this.refused = false;
     this.lastRecovery = 0;
     this.destroyed = false;
@@ -35288,8 +35237,10 @@ var FeedMap = class {
     map.keyboard.disableRotation();
     map.on("error", (event) => {
       const status = event.error?.status;
-      if (status !== void 0 && status !== 403 && status !== 404) return;
-      if (Date.now() - this.lastRecovery < RECOVERY_THROTTLE_MS) return;
+      const recovers = status === void 0 || status === 403 || status === 404;
+      if (recovers && Date.now() - this.lastRecovery < RETRY_MS) return;
+      console.warn("map-feed-card: the map reported an error", event.error);
+      if (!recovers) return;
       this.lastRecovery = Date.now();
       this.refused = true;
       void refreshToken();
@@ -35320,27 +35271,27 @@ var FeedMap = class {
     await new Promise((resolve) => map.isStyleLoaded() ? resolve() : map.once("style.load", () => resolve()));
   }
   async setStyle(style, dark, theme, force = false) {
-    const same = !this.styleFailed && style === this.style && dark === this.dark && JSON.stringify(theme) === JSON.stringify(this.theme);
-    if (!this.map || !force && same) return;
+    const same = style === this.style && dark === this.dark && JSON.stringify(theme) === JSON.stringify(this.theme);
+    const retry = this.styleFailedAt > 0 && Date.now() - this.styleFailedAt >= RETRY_MS;
+    if (!this.map || same && !force && !retry) return;
     delete this.container.dataset.mapReady;
     this.style = style;
     this.dark = dark;
     this.theme = theme;
     const request = ++this.styleRequest;
-    this.styleFailed = false;
+    this.styleFailedAt = 0;
     let loaded;
     try {
       loaded = await loadStyle(style, dark, theme);
     } catch (error) {
       if (request === this.styleRequest) {
-        this.styleFailed = true;
+        this.styleFailedAt = Date.now();
         this.container.dataset.mapReady = "";
       }
       console.warn(`map-feed-card: the ${style} map style couldn't be loaded`, error);
       return;
     }
     if (this.destroyed || request !== this.styleRequest) return;
-    this.styleFailed = false;
     this.map.setStyle(loaded, { diff: false });
   }
   update(content) {
@@ -35838,7 +35789,7 @@ var DETAILS_IN_LIST_MIN_PX = 400;
 var INFO_ICON = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z'/%3E%3C/svg%3E")`;
 console.info(
   `%c  MAP-FEED-CARD 
-%c  ${"2.0.0"}    `,
+%c  ${"2.0.1"}    `,
   "color: orange; font-weight: bold; background: black",
   "color: white; font-weight: bold; background: dimgray"
 );
@@ -35960,7 +35911,7 @@ var MapFeedCard = class extends i4 {
     if (!previous || startHidden(previous.feeds).join() !== startHidden(options.feeds).join()) {
       this.hiddenFeeds = new Set(startHidden(options.feeds));
     }
-    void this.map?.setStyle(options.mapStyle, this.dark(), this.themeColors());
+    this.styleMap();
   }
   getCardSize() {
     const list = this.options?.list ? listHeight(this.config) : 0;
@@ -35988,6 +35939,7 @@ var MapFeedCard = class extends i4 {
     this.ticker = setInterval(() => {
       this.ageing = this.options?.feeds.some((feed) => feed.maxAgeMinutes !== null) ?? false;
       if (this.ageing || this.selected || this.options?.list) this.requestUpdate();
+      this.styleMap();
     }, TICK_MS);
     this.resizer = new ResizeObserver(([entry]) => {
       const width = entry?.contentRect.width ?? 0;
@@ -36327,7 +36279,7 @@ var MapFeedCard = class extends i4 {
     }
     this.followSheet();
     if (!this.map || !this.view) return;
-    void this.map.setStyle(this.options.mapStyle, this.dark(), this.themeColors());
+    this.styleMap();
     this.map.update({ ...this.view.content, selected: this.selected });
     if (!this.fitted && this.map.moved) this.fitted = true;
     if (!this.fitted) {
@@ -36484,6 +36436,9 @@ var MapFeedCard = class extends i4 {
     } finally {
       this.mapStarting = false;
     }
+  }
+  styleMap() {
+    void this.map?.setStyle(this.options.mapStyle, this.dark(), this.themeColors());
   }
   select(key) {
     if (key === this.selected) {

@@ -16,6 +16,7 @@ const styles = vi.hoisted(() => ({
     load: vi.fn(async () => ({ version: 8, sources: {}, layers: [] }) as unknown),
     drawn: [] as unknown[],
 }));
+const refreshToken = vi.hoisted(() => vi.fn(async () => {}));
 
 // MapLibre needs WebGL, which happy-dom lacks. The fakes do only what matters here: a marker added to the map gets
 // MapLibre's own class, which places it on the map, and a marker and a source remember what they were given.
@@ -74,7 +75,7 @@ vi.mock("maplibre-gl/dist/maplibre-gl-worker.mjs?raw", () => ({ default: "" }));
 vi.mock("../src/map-tiles", () => ({
     loadStyle: styles.load,
     onTokenChange: () => () => undefined,
-    refreshToken: async () => {},
+    refreshToken,
     transformRequest: (url: string) => ({ url }),
 }));
 
@@ -812,11 +813,18 @@ describe("a new map style", () => {
     beforeEach(() => {
         vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({} as RenderingContext);
         vi.spyOn(console, "warn").mockImplementation(() => {});
+        vi.useFakeTimers({ toFake: ["Date"] });
     });
 
-    afterEach(() => vi.restoreAllMocks());
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+    });
 
-    it("keeps the style the map has when it can't be loaded, and asks for it again on the next update", async () => {
+    /** Half a minute later, when what failed may be tried again. */
+    const later = () => vi.setSystemTime(Date.now() + 30_000);
+
+    it("keeps the style the map has when it can't be loaded, and asks for it again after a while, not on every update", async () => {
         const container = document.createElement("div");
         const map = new FeedMap(container, "default", true, null, () => undefined, {});
         await map.init();
@@ -827,6 +835,22 @@ describe("a new map style", () => {
         expect(container.dataset.mapReady).toBe("");
         expect(console.warn).toHaveBeenCalledOnce();
         await map.setStyle("colorful", false, null);
+        expect(styles.drawn).toHaveLength(0);
+        later();
+        await map.setStyle("colorful", false, null);
+        expect(styles.drawn).toHaveLength(1);
+        later();
+        await map.setStyle("colorful", false, null);
+        expect(styles.drawn).toHaveLength(1);
+    });
+
+    it("loads another style at once after one that couldn't be loaded", async () => {
+        const map = new FeedMap(document.createElement("div"), "default", true, null, () => undefined, {});
+        await map.init();
+        styles.drawn.length = 0;
+        styles.load.mockRejectedValueOnce(new Error("offline"));
+        await map.setStyle("colorful", false, null);
+        await map.setStyle("colorful", true, null);
         expect(styles.drawn).toHaveLength(1);
     });
 
@@ -835,10 +859,26 @@ describe("a new map style", () => {
         await map.init();
         styles.load.mockRejectedValueOnce(new Error("offline"));
         await map.setStyle("colorful", false, null);
+        later();
         styles.load.mockClear();
         const first = map.setStyle("colorful", false, null);
         await map.setStyle("colorful", false, null);
         await first;
         expect(styles.load).toHaveBeenCalledOnce();
+    });
+
+    it("logs the map's errors, and asks for a new token at most every half a minute when tiles are refused", async () => {
+        const map = new FeedMap(document.createElement("div"), "default", true, null, () => undefined, {});
+        await map.init();
+        refreshToken.mockClear();
+        const refuse = (status?: number) => handlers.error!({ error: { status } });
+        const counts = () => [vi.mocked(console.warn).mock.calls.length, refreshToken.mock.calls.length];
+        refuse(500);
+        expect(counts()).toEqual([1, 0]);
+        for (const status of [403, 404, undefined]) refuse(status);
+        expect(counts()).toEqual([2, 1]);
+        later();
+        refuse(403);
+        expect(counts()).toEqual([3, 2]);
     });
 });
