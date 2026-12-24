@@ -622,6 +622,14 @@ export function hasDetails(item: FeedItem): boolean {
     );
 }
 
+/**
+ * Whether two feeds have the same item: one id, and everything about it the same. The id alone isn't enough, as feeds can
+ * tell different things of one road section or area, such as the forecasts for two times.
+ */
+export function sameItem(one: FeedItem, other: FeedItem): boolean {
+    return one.id === other.id && JSON.stringify(one) === JSON.stringify(other);
+}
+
 /** Every position of a line's or polygon's outline. */
 export function shapePositions(shape: FeedShape): LngLat[] {
     return shape.geometry.type === "line" ? shape.geometry.paths.flat() : shape.geometry.polygons.flat(2);

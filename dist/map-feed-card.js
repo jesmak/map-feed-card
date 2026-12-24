@@ -1145,6 +1145,9 @@ function hasDetails(item) {
     item.name || item.subtitle || item.footer || item.link || item.details.length || item.notices.length || item.images.length
   );
 }
+function sameItem(one, other) {
+  return one.id === other.id && JSON.stringify(one) === JSON.stringify(other);
+}
 function shapePositions(shape) {
   return shape.geometry.type === "line" ? shape.geometry.paths.flat() : shape.geometry.polygons.flat(2);
 }
@@ -36517,6 +36520,8 @@ var MapFeedCard = class extends i4 {
       const label = this.kindName(item.kind);
       kinds.set(`${color3}|${label}`, { color: color3, label });
     };
+    const firstPoints = /* @__PURE__ */ new Map();
+    const firstShapes = /* @__PURE__ */ new Map();
     const feeds = this.options?.feeds ?? [];
     const hidden = [];
     for (const feed of feeds) {
@@ -36538,8 +36543,19 @@ var MapFeedCard = class extends i4 {
       let byDelay = false;
       let ownColours = false;
       const delays = /* @__PURE__ */ new Set();
+      const listToo = (key) => {
+        const item = view.items.get(key);
+        if (item && feed.inList && !item.feed.inList) view.items.set(key, { ...item, feed, list });
+      };
       for (const point of points) {
         if (tooOld(point)) continue;
+        extent.push([point.lon, point.lat]);
+        const first = firstPoints.get(point.id);
+        if (first && sameItem(first.point, point)) {
+          pointKeys.set(point.id, first);
+          listToo(first.key);
+          continue;
+        }
         const drawn = {
           key: `${feed.entity}|${point.id}`,
           point,
@@ -36555,15 +36571,21 @@ var MapFeedCard = class extends i4 {
           ownColours = true;
           if (!result.feed.legend.length && point.color === null) addKind(point, drawn.color);
         }
+        if (!first) firstPoints.set(point.id, drawn);
         pointKeys.set(point.id, drawn);
         view.content.points.push(drawn);
         view.items.set(drawn.key, { item: point, point, color: drawn.color, feed, list });
-        extent.push([point.lon, point.lat]);
       }
       for (const shape of shapes) {
         const owner = shape.pointId ? pointKeys.get(shape.pointId) : void 0;
         if (shape.pointId && !owner && points.some((point) => point.id === shape.pointId)) continue;
         if (!owner && tooOld(shape)) continue;
+        if (!shape.selectedOnly) extent.push(...shapePositions(shape));
+        const first = firstShapes.get(shape.id);
+        if (first && (!owner || first.selects === owner.key) && sameItem(first.shape, shape)) {
+          listToo(first.key);
+          continue;
+        }
         const key = `${feed.entity}|${shape.id}`;
         const selectable = owner !== void 0 || hasDetails(shape);
         const drawn = {
@@ -36573,8 +36595,8 @@ var MapFeedCard = class extends i4 {
           color: owner?.color ?? shapeColor(shape),
           name: shape.name || owner?.point.name || ""
         };
+        if (!first) firstShapes.set(shape.id, drawn);
         view.content.shapes.push(drawn);
-        if (!shape.selectedOnly) extent.push(...shapePositions(shape));
         if (!owner) {
           if (selectable) view.items.set(key, { item: shape, point: null, color: drawn.color, feed, list });
           ownColours = true;

@@ -13,6 +13,7 @@ import "./editor";
 import {
     boundsOf,
     readFeed,
+    sameItem,
     areaOutline,
     hasDetails,
     isMapFeed,
@@ -1029,6 +1030,9 @@ export class MapFeedCard extends LitElement {
             const label = this.kindName(item.kind);
             kinds.set(`${color}|${label}`, { color, label });
         };
+        /** The first point and shape drawn with each id, whichever feed they are from. */
+        const firstPoints = new Map<string, DrawnPoint>();
+        const firstShapes = new Map<string, DrawnShape>();
         const feeds = this.options?.feeds ?? [];
         const hidden: string[] = [];
         for (const feed of feeds) {
@@ -1054,8 +1058,20 @@ export class MapFeedCard extends LitElement {
             let byDelay = false;
             let ownColours = false;
             const delays = new Set<string>();
+            /** An item an earlier feed has drawn is in the list when either feed is. */
+            const listToo = (key: string) => {
+                const item = view.items.get(key);
+                if (item && feed.inList && !item.feed.inList) view.items.set(key, { ...item, feed, list });
+            };
             for (const point of points) {
                 if (tooOld(point)) continue;
+                extent.push([point.lon, point.lat]);
+                const first = firstPoints.get(point.id);
+                if (first && sameItem(first.point, point)) {
+                    pointKeys.set(point.id, first);
+                    listToo(first.key);
+                    continue;
+                }
                 const drawn: DrawnPoint = {
                     key: `${feed.entity}|${point.id}`,
                     point,
@@ -1071,16 +1087,23 @@ export class MapFeedCard extends LitElement {
                     ownColours = true;
                     if (!result.feed.legend.length && point.color === null) addKind(point, drawn.color);
                 }
+                if (!first) firstPoints.set(point.id, drawn);
                 pointKeys.set(point.id, drawn);
                 view.content.points.push(drawn);
                 view.items.set(drawn.key, { item: point, point, color: drawn.color, feed, list });
-                extent.push([point.lon, point.lat]);
             }
             for (const shape of shapes) {
                 const owner = shape.pointId ? pointKeys.get(shape.pointId) : undefined;
                 // A shape whose point was hidden by its age goes with it; one of its own, by its own age.
                 if (shape.pointId && !owner && points.some((point) => point.id === shape.pointId)) continue;
                 if (!owner && tooOld(shape)) continue;
+                // What is drawn only while its point is selected, such as a way ahead, can reach across the country.
+                if (!shape.selectedOnly) extent.push(...shapePositions(shape));
+                const first = firstShapes.get(shape.id);
+                if (first && (!owner || first.selects === owner.key) && sameItem(first.shape, shape)) {
+                    listToo(first.key);
+                    continue;
+                }
                 const key = `${feed.entity}|${shape.id}`;
                 // A shape of its own with nothing to show, such as a nameless maintenance route, is drawn but not offered.
                 const selectable = owner !== undefined || hasDetails(shape);
@@ -1091,9 +1114,8 @@ export class MapFeedCard extends LitElement {
                     color: owner?.color ?? shapeColor(shape),
                     name: shape.name || owner?.point.name || "",
                 };
+                if (!first) firstShapes.set(shape.id, drawn);
                 view.content.shapes.push(drawn);
-                // What is drawn only while its point is selected, such as a way ahead, can reach across the country.
-                if (!shape.selectedOnly) extent.push(...shapePositions(shape));
                 if (!owner) {
                     if (selectable) view.items.set(key, { item: shape, point: null, color: drawn.color, feed, list });
                     ownColours = true;

@@ -137,6 +137,9 @@ the property come last, in the feed's order. Without sort keys, the list keeps t
 | `id`       | string | **MUST** | Unique within the feed and stable between updates. The card uses it to move an existing marker and keep its details open. Prefix it with the kind of identifier, as in `ship:230113940`, `train:2026-09-14/8`, `vehicle:LPR/1042`. |
 | `geometry` | object | **MUST** | A GeoJSON `Point`, or a line or polygon (see [lines and polygons](#lines-and-polygons)). WGS84 `[longitude, latitude]`.                                                                                                            |
 
+When two feeds on a card have a feature with the same `id` and everything the card reads of it is the same, it is shown
+once. When anything differs, such as a distance from each feed's own centre, both are shown.
+
 ## Feature properties
 
 | Property        | Type     | Required | Meaning                                                                                                                                   |

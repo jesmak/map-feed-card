@@ -391,7 +391,7 @@ describe("map-feed-card", () => {
 
     it("times each feed's items by when their own feed last changed", async () => {
         const state = (entity: string, lastUpdated: string) => ({
-            ...feedState(entity, [shipFeature({ updated: undefined })]),
+            ...feedState(entity, [shipFeature({ name: entity, updated: undefined })]),
             last_updated: lastUpdated,
         });
         await mount(
@@ -603,6 +603,64 @@ describe("map-feed-card", () => {
             expect(shadowText(card)).toContain("sensor.gone");
             await tap(card, 1);
             expect(card.shadowRoot!.querySelector(".map-bottom")?.textContent ?? "").not.toContain("sensor.gone");
+        });
+    });
+
+    describe("an item two feeds have", () => {
+        const updated = new Date().toISOString();
+        const roadwork = (overrides: Record<string, unknown> = {}) => ({
+            type: "Feature",
+            id: "roadwork:1",
+            // Beside its line, so the framing shows that both are in it.
+            geometry: { type: "Point", coordinates: [27.19, 60.59] },
+            properties: { name: "Road 26, Hamina", kind: "road.roadwork", updated, subtitle: "One lane closed", ...overrides },
+        });
+        const states = (second: Record<string, unknown> = {}) => ({
+            "sensor.north": feedState("sensor.north", [roadwork(), roadworkLine()]),
+            "sensor.south": feedState("sensor.south", [roadwork(second), roadworkLine()]),
+        });
+        const keys = (what: "points" | "shapes") => (drawn.updates.at(-1)![what] as Array<{ key: string }>).map(({ key }) => key);
+        const titles = (card: HTMLElement) => [...card.shadowRoot!.querySelectorAll(".row-title")].map((title) => title.textContent);
+
+        it("is drawn, listed and counted once, with its line", async () => {
+            const card = await mount({ title: "Roads", list: true, entities: ["sensor.north", "sensor.south"] }, states());
+            expect(keys("points")).toEqual(["sensor.north|roadwork:1"]);
+            expect(keys("shapes")).toEqual(["sensor.north|roadwork:1/line"]);
+            expect(titles(card)).toEqual(["Road 26, Hamina"]);
+            expect(card.shadowRoot!.querySelector(".count")!.textContent).toBe("1 item");
+        });
+
+        it("is drawn for each when the feeds tell different things of it, each with its own line", async () => {
+            const card = await mount(
+                { list: true, entities: ["sensor.north", "sensor.south"] },
+                states({ subtitle: "Closed from Monday" }),
+            );
+            expect(titles(card)).toHaveLength(2);
+            expect(drawn.updates.at(-1)!.shapes).toMatchObject([
+                { selects: "sensor.north|roadwork:1" },
+                { selects: "sensor.south|roadwork:1" },
+            ]);
+        });
+
+        it("stays when the feed it was drawn from is hidden", async () => {
+            const card = await mount({ list: true, entities: ["sensor.north", "sensor.south"] }, states());
+            card.shadowRoot!.querySelector<HTMLButtonElement>(".toggle")!.click();
+            await card.updateComplete;
+            expect(keys("points")).toEqual(["sensor.south|roadwork:1"]);
+            expect(titles(card)).toHaveLength(1);
+        });
+
+        it("is in the list when only the later feed is", async () => {
+            const card = await mount({ list: true, entities: [{ entity: "sensor.north", in_list: false }, "sensor.south"] }, states());
+            expect(titles(card)).toEqual(["Road 26, Hamina"]);
+        });
+
+        it("frames the map for the later feed when the first is left out of the framing", async () => {
+            await mount({ entities: [{ entity: "sensor.north", frame: "off" }, "sensor.south"] }, states());
+            expect(drawn.bounds).toEqual([
+                [27.19, 60.59],
+                [27.26, 60.66],
+            ]);
         });
     });
 

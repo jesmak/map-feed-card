@@ -118,7 +118,8 @@ helicopter, turned the way it flies. Lines and areas, such as a road under const
 drawn in their item's colour, and tapping one selects it. Selecting one that is out of view, or too small to make out, moves the map
 to it. A line or area with [`dashed: true`](docs/map-feed-format.md#lines-and-polygons)
 in the feed is drawn as a thin dashed outline under the others, for what stays in the background, such as an airspace
-area that is always in force. A line whose feed gives
+area that is always in force. An item that two feeds have, such as a road work where their areas overlap, is shown once, as
+the first of them has it. When the feeds tell different things of it, both are shown. A line whose feed gives
 [a colour or an opacity for each position](docs/map-feed-format.md#lines-and-polygons) is drawn blending from one to
 the next, such as an aircraft's trail in the colours of the altitudes it flew at, fading out at its end. The
 [way ahead](docs/map-feed-format.md#lines-and-polygons) of an item, such as a train's coming stops, is a dashed line with a dot at each
